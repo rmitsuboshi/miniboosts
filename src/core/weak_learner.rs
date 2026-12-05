@@ -5,10 +5,20 @@ use crate::core::problem::{Problem, Weighted};
 
 /// The weak learner's side of the boosting protocol.
 ///
-/// Given the training sample and a distribution over its examples chosen by a
-/// [`crate::Booster`], a weak learner returns a hypothesis of type
-/// [`WeakLearner::Hypothesis`]. For classification this is a type implementing
-/// [`crate::Classifier`] whose confidence values lie in `[-1, 1]`.
+/// Given a sample and the feedback of a problem `P` posed by a
+/// [`crate::Booster`] (for the default problem
+/// [`Weighted<Binary>`](crate::Weighted), a `±1`-labeled sample and a
+/// distribution over its examples), a weak learner returns a hypothesis of
+/// type [`WeakLearner::Hypothesis`]. For classification this is a type
+/// implementing [`crate::Classifier`] whose confidence values lie in
+/// `[-1, 1]`.
+///
+/// A weak learner implements `WeakLearner<P>` for each problem it solves:
+/// [`crate::DecisionTree`] implements `WeakLearner<Weighted<Binary>>`
+/// (written `WeakLearner`), [`crate::RegressionTree`]
+/// `WeakLearner<Weighted<Real>>`. A booster accepts a weak learner only for
+/// the problem it poses ([`crate::Booster::Problem`]), which the compiler
+/// checks.
 ///
 /// Boosting guarantees are typically stated under a *weak-learning
 /// assumption*, e.g., that the returned hypothesis has edge
@@ -16,12 +26,15 @@ use crate::core::problem::{Problem, Weighted};
 /// requests. Nothing in this trait enforces or checks that assumption; for
 /// example, a depth-limited [`crate::DecisionTree`] need not satisfy it.
 ///
-/// # Required methods
-/// - [`WeakLearner::produce`]
+/// # Writing a weak learner
+/// Implement exactly these items, for the problem `P` it solves (omitted for
+/// the default `Weighted<Binary>`):
+/// - [`WeakLearner::Hypothesis`];
+/// - [`WeakLearner::produce`].
 ///
-/// # Provided methods
-/// - [`WeakLearner::name`] (returns `"Not specified"` by default)
-/// - [`WeakLearner::info`] (returns `None` by default)
+/// Provided, and overridden only if wanted: [`WeakLearner::name`] (the type
+/// name by default) and [`WeakLearner::info`] (`None` by default), shown by
+/// [`Logger`](crate::Logger).
 ///
 /// # Examples
 /// A custom weak learner: decision stumps `h(x) = s * sign(x_f - t)` that
@@ -82,9 +95,10 @@ use crate::core::problem::{Problem, Weighted};
 /// }
 ///
 /// let csv = b"x,y,class\n-2,0,-1\n-1,1,-1\n-1,-1,-1\n1,0,1\n2,1,1\n1,-1,1\n";
-/// let sample = Features::from_reader(BufReader::new(&csv[..]), true)
+/// let sample: Sample = Features::from_reader(BufReader::new(&csv[..]), true)
 ///     .unwrap()
-///     .set_target("class").unwrap();
+///     .set_target("class")
+///     .unwrap();
 ///
 /// // Called directly with a distribution ...
 /// let n_sample = sample.shape().0;
@@ -95,7 +109,7 @@ use crate::core::problem::{Problem, Weighted};
 /// // Tolerance: the edge sums six terms of 1/6, so it is 1 up to rounding.
 /// assert!((helpers::edge(&sample, &uniform, &h) - 1.0).abs() < 1e-12);
 ///
-/// // ... or plugged into any booster.
+/// // ... or plugged into any booster posing `Weighted<Binary>`.
 /// let f = AdaBoost::init(&sample).run(&StumpLearner);
 /// assert_eq!(f.predict_all(&sample), vec![-1, -1, -1, 1, 1, 1]);
 /// ```

@@ -213,8 +213,10 @@ give identical trees, which the golden tests check. If a future learner needs
 mutable per-run state (warm starts), it gets a separate optional trait, not a
 new required method on `WeakLearner`.
 
-`DynWeakLearner<'a, P, H>` keeps its role (type-erased learner for subsample
-majority and boosted learners), gaining the problem parameter.
+`DynWeakLearner<'a, H, P = Weighted<Binary>>` keeps its role (type-erased
+learner for subsample majority and boosted learners), gaining the problem
+parameter after `H`, so that the default applies and `DynWeakLearner<'a, H>`
+still means the binary case.
 
 ### Hypotheses
 
@@ -295,6 +297,10 @@ becomes `trait LoggingObjective<L: Label, H> { fn objective_value(&self,
 sample: &Sample<L>, f: &H) -> f64; }`; the existing soft-margin objective is
 `impl<H: Classifier> LoggingObjective<Binary, H>`. Loss closures become
 `Fn(&Sample<L>, &O) -> f64`. Output (CSV columns, timing) is unchanged.
+`Logger` and `LoggerBuilder` take `L` as a last type parameter (default
+`Binary`). The trait bounds sit on `Logger::run` rather than on an impl block:
+on an impl, the weak learner's hypothesis type would be constrained only
+through `B::Problem`, which itself depends on it.
 
 ### Layout
 

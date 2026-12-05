@@ -59,8 +59,13 @@ fn main() {
 }
 ```
 
-For CSV or SVMlight files, use `SampleReader::default()`. Binary classification
-labels must be `-1` and `1`, with both classes present in the training sample.
+For CSV or SVMlight files, use `SampleReader::default()`. A `Sample` (short
+for `Sample<Binary>`) accepts only the labels `-1` and `1`, and rejects others
+when it is made; map two other label values (e.g. `0` and `1`) with
+`BinaryEncoding` and `Features::set_binary_target`. Both classes must be
+present in the training sample. Each booster accepts only weak learners for
+the problem it poses (`Booster::Problem`), so a mismatched pair, such as a
+regression tree given to AdaBoost, does not compile.
 The assertion checks predictions on this training sample; use a separate test
 set to evaluate performance on unseen data.
 
@@ -276,7 +281,7 @@ cargo run --release --locked -p miniboosts-example -- --list
 ## Development
 
 - `src/core/`: data, traits, and shared utilities.
-- `src/boosters/`, `src/weak_learners/`: algorithm implementations.
+- `src/boosters/<task>/` (e.g. `binary/`), `src/weak_learners/`: algorithm implementations.
 - `src/optimization/`, `src/hypotheses/`, `src/logging/`: solvers, aggregation, and measurement.
 - `src/lib.rs`, `src/prelude.rs`: public exports.
 - `tests/`: integration tests and shared fixtures.

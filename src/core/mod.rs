@@ -1,13 +1,17 @@
 //!
 //! This module holds everything that boosters and weak learners share:
 //!
-//! - [`Sample`], [`Feature`], and
-//!   [`SampleReader`]: column-oriented training
-//!   data and file readers (CSV and SVMlight).
+//! - [`Features`], [`Sample`], [`Feature`], and
+//!   [`SampleReader`]: column-oriented data (features alone, or with a
+//!   target) and file readers (CSV and SVMlight).
+//! - [`Label`] ([`Binary`], [`Real`]) and [`BinaryEncoding`]: what a target
+//!   means, checked when a sample is made, and a map from two other label
+//!   values to `±1`.
+//! - [`Problem`] ([`Weighted`]): what a booster asks of its weak learner.
 //! - [`Booster`] and
 //!   [`WeakLearner`]: the two players of the
-//!   boosting protocol, and [`DynWeakLearner`], a borrowed weak learner of
-//!   erased type.
+//!   boosting protocol, matched by their problem, and [`DynWeakLearner`], a
+//!   borrowed weak learner of erased type.
 //! - [`Classifier`] and
 //!   [`Regressor`]: prediction traits for hypotheses.
 //! - [`CurrentHypothesis`]: a snapshot of a
@@ -18,8 +22,9 @@
 //!   [`helpers`], [`tree`]:
 //!   numerical and tree-building utilities shared by the implementations.
 //!
-//! Binary classification throughout the crate assumes labels `-1` and `+1`
-//! stored as `f64` in [`Sample::target`](crate::core::Sample::target).
+//! Binary classification throughout the crate uses labels `-1` and `+1`
+//! stored as `f64` in [`Sample::target`](crate::core::Sample::target) of a
+//! `Sample<Binary>`, which rejects other values when it is made.
 //
 // Links use full paths because this text is combined with the outer doc
 // comment on `pub mod core` in `lib.rs` and resolved from the crate root.

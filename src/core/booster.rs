@@ -7,10 +7,16 @@ use std::ops::ControlFlow;
 ///
 /// Boosting is a repeated game between a **booster** and a
 /// **weak learner** ([`WeakLearner`]). In each round `t = 1, 2, ...`,
-/// 1. the booster chooses a probability distribution `d_t` over the
-///    training examples, and
+/// 1. the booster poses a problem to the weak learner: for the boosters of
+///    this crate, a probability distribution `d_t` over the training examples
+///    ([`Weighted`](crate::Weighted)), and
 /// 2. the weak learner returns a hypothesis `h_t` that is (hopefully) better
 ///    than random guessing with respect to `d_t`.
+///
+/// The problem is the associated type [`Booster::Problem`]; `run` and `boost`
+/// accept exactly the weak learners that implement
+/// [`WeakLearner<Self::Problem>`](WeakLearner), so a mismatched pair (e.g. a
+/// regression tree given to AdaBoost) does not compile.
 ///
 /// After sufficiently many rounds, the booster outputs a combined hypothesis.
 /// A round need not be a single call of the weak learner: a round of
@@ -43,7 +49,8 @@ use std::ops::ControlFlow;
 ///   returns. Callers do not call `boost` again after `Break`.
 /// - The `Break` payload is informational (boosters in this crate return the
 ///   round at which they stopped or their iteration budget); `run` ignores it.
-/// - Distributions passed to the weak learner should be nonnegative, finite,
+/// - Distributions passed to the weak learner (the feedback of a
+///   [`Weighted`](crate::Weighted) problem) should be nonnegative, finite,
 ///   and sum to one. Non-finite values or solver failures must not be
 ///   reported as successful results: panic, or stop and leave the ensemble
 ///   in a well-defined state.
@@ -53,15 +60,22 @@ use std::ops::ControlFlow;
 /// - Boosters must remain independent of concrete weak learners: they may
 ///   rely only on the [`WeakLearner`] interface and the hypothesis type `H`.
 ///
-/// # Required methods
-/// - [`Booster::name`]
-/// - [`Booster::preprocess`]
-/// - [`Booster::boost`]
-/// - [`Booster::postprocess`]
+/// # Writing a booster
+/// Implement exactly these items:
+/// - [`Booster::Output`]: the combined hypothesis;
+/// - [`Booster::Problem`]: what the weak learner is asked each round, e.g.
+///   [`Weighted<Binary>`](crate::Weighted) for a distribution over a
+///   `±1`-labeled sample;
+/// - [`Booster::preprocess`], [`Booster::boost`], and
+///   [`Booster::postprocess`].
 ///
-/// # Provided methods
-/// - [`Booster::info`] (returns `None` by default)
-/// - [`Booster::run`]
+/// Provided, and overridden only if wanted:
+/// - [`Booster::name`] (the type name by default) and [`Booster::info`]
+///   (`None` by default), shown by [`Logger`](crate::Logger);
+/// - [`Booster::run`].
+///
+/// To be logged, a booster also implements
+/// [`CurrentHypothesis`](crate::core::CurrentHypothesis).
 ///
 /// # Examples
 /// A minimal custom booster. It is **not** a real boosting algorithm: it

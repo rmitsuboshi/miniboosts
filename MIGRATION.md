@@ -1,3 +1,128 @@
+# Migrating to 0.7.0 (unreleased)
+
+Version 0.7.0 types samples by their labels and boosters by the problem they
+pose their weak learner, so that a booster and a weak learner that do not fit
+together (e.g. a regression tree given to AdaBoost) no longer compile. The
+algorithms are unchanged: every booster and weak learner returns the same
+values, bit for bit, as in 0.6.0 (`tests/golden.rs`). The Python package keeps
+its API.
+
+## Samples: `Features` and `Sample<L>`
+
+A sample is now `Sample<L>`, features plus a target checked against the label
+type `L` when the sample is made: `Binary` (`-1` or `+1`, the default, so
+`Sample` means `Sample<Binary>`) or `Real` (any finite value). The columns
+alone are `Features`; a `Sample<L>` dereferences to its `Features`.
+
+- Unlabeled constructors moved to `Features`, and the labeled ones take the
+  target directly instead of an `Option`:
+
+  ```rust,ignore
+  // 0.6.0
+  let x = Sample::from_dense(&rows, None)?;
+  let s = Sample::from_dense(&rows, Some(&y))?;
+  let s = Sample::from_reader(reader, true)?.set_target("class");
+  // 0.7.0
+  let x = Features::from_dense(&rows)?;
+  let s: Sample = Sample::from_dense(&rows, &y)?;
+  let s: Sample = Features::from_reader(reader, true)?.set_target("class")?;
+  ```
+
+  The same holds for `from_columns`, `from_csc`, and `from_csr`.
+  `Features::with_labels(values)` adds a target given separately.
+- `set_target` returns `Result<Sample<L>, String>` (an error for a missing
+  column or invalid labels) instead of panicking, and takes `&str`.
+- `SampleReader::read` returns `Sample<L>` and reports invalid labels as an
+  `io::ErrorKind::InvalidData` error. Where nothing else fixes `L`, annotate:
+  `let sample: Sample = SampleReader::default()...read()?;`.
+- **Binary labels must be `-1` or `+1`.** A `{0, 1}` target, which made a
+  booster panic when training began, is now an error when the sample is made
+  (a test sample with such labels was accepted before). Map two other values
+  with `BinaryEncoding`:
+
+  ```rust,ignore
+  let encoding = BinaryEncoding::new(0.0, 1.0)?; // 0 -> -1, 1 -> +1
+  let sample = Features::from_reader(reader, true)?
+      .set_binary_target("class", &encoding)?;
+  // or BinaryEncoding::from_values(&y)?, which orders the two values like
+  // the Python estimators (smaller -> -1); encoding.decode(prediction) maps
+  // a prediction back.
+  ```
+- `Sample::is_valid_binary_instance` is replaced by
+  `Sample::assert_both_classes`, the only check left at training time
+  (labels are checked at construction). Every booster calls it and panics on
+  a one-class training sample with the same message as before.
+- `Sample::with_target::<M>(values)` makes a `Sample<M>` that shares the
+  feature columns (the residuals of gradient boosting are a `Sample<Real>`);
+  it panics on values that are not valid labels of `M`.
+- `Features::same_features` tells whether two samples share their columns.
+  The decision tree's bin cache is keyed on it, so it also serves a sample made
+  with `with_target`.
+
+## Predictions take `&Features`
+
+`Classifier` and `Regressor` methods (`confidence`, `predict`,
+`confidence_all`, `predict_all`, ...) and `Splitter::split` take `&Features`.
+A `&Sample<L>` still coerces, so call sites are unchanged; an implementation
+changes its signature, and can no longer read labels from its argument:
+
+```rust,ignore
+// 0.6.0
+fn confidence(&self, sample: &Sample, row: usize) -> f64 { ... }
+// 0.7.0
+fn confidence(&self, sample: &Features, row: usize) -> f64 { ... }
+```
+
+`DecisionTreeBuilder::new`, `RegressionTreeBuilder::new`, and
+`checkers::sample` take `&Features` (a `&Sample` still coerces).
+
+## Problems: `WeakLearner<P>` and `Booster::Problem`
+
+- `WeakLearner` takes the problem it solves as a type parameter,
+  `WeakLearner<P: Problem = Weighted<Binary>>`, and `produce` takes
+  `&Sample<P::Label>` and `&P::Feedback`. A binary weak learner keeps
+  `impl WeakLearner for ...` and `fn produce(&self, &Sample, &[f64])`.
+  `RegressionTree` implements `WeakLearner<Weighted<Real>>`, and its
+  `produce` takes a `Sample<Real>`.
+- `Booster` has a new associated type `Problem`. Every booster of the crate
+  poses `Weighted<Binary>`, except `GradientBoosting` and `LogitBoost`, which
+  pose `Weighted<Real>` (regression weak learners). A custom booster adds
+  `type Problem = Weighted<Binary>;` and bounds its weak learners with
+  `W: WeakLearner<Self::Problem, Hypothesis = H>`.
+- `Booster::name` and `WeakLearner::name` are provided, defaulting to the type
+  name (`WeakLearner::name` returned `"Not specified"`).
+- `DynWeakLearner<'a, H>` gains a problem parameter after `H`, defaulting to
+  `Weighted<Binary>`.
+
+## Logging
+
+`Logger` and `LoggerBuilder` take the label type of their samples as a last
+type parameter (default `Binary`) and no longer require the booster's output
+to be a `Classifier`: any booster can be logged, whatever problem it poses.
+`LoggingObjective` is `LoggingObjective<L, H>`, with
+`objective_value(&self, &Sample<L>, &H)`; a custom objective changes
+
+```rust,ignore
+// 0.6.0
+impl LoggingObjective for MyObjective {
+    fn objective_value<H: Classifier>(&self, sample: &Sample, f: &H) -> f64 { ... }
+}
+// 0.7.0
+impl<H: Classifier> LoggingObjective<Binary, H> for MyObjective {
+    fn objective_value(&self, sample: &Sample<Binary>, f: &H) -> f64 { ... }
+}
+```
+
+Calling `LoggingSoftMarginObjective::name` outside a logger names the
+hypothesis type: `LoggingObjective::<Binary, H>::name(&objective)`.
+
+## Module paths
+
+Boosters are grouped by the task they solve:
+`miniboosts::boosters::<name>` is now `miniboosts::boosters::binary::<name>`
+(e.g. `boosters::binary::adaboost::AdaBoost`). The exports from the crate root
+and the prelude are unchanged.
+
 # Migrating to 0.6.0
 
 Version 0.6.0 breaks code and results written for 0.5.x in these places;
