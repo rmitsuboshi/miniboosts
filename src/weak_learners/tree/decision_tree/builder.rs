@@ -1,5 +1,5 @@
 //! [`DecisionTreeBuilder`]: configures and builds a [`DecisionTree`].
-use crate::core::{Sample, binning::*, tree::*};
+use crate::core::{Features, binning::*, tree::*};
 use crate::weak_learners::tree::decision_tree::split_by::*;
 use crate::weak_learners::tree::decision_tree::{DecisionTree, LeafConfidence};
 use std::collections::HashMap;
@@ -36,7 +36,7 @@ pub const DEFAULT_MAX_DEPTH: usize = 2;
 /// use miniboosts::Sample;
 ///
 /// let csv = b"x,y,class\n-2,0,-1\n-1,1,-1\n-1,-1,-1\n1,0,1\n2,1,1\n1,-1,1\n";
-/// let sample = Features::from_reader(BufReader::new(&csv[..]), true)
+/// let sample: Sample = Features::from_reader(BufReader::new(&csv[..]), true)
 ///     .unwrap()
 ///     .set_target("class").unwrap();
 ///
@@ -52,7 +52,7 @@ pub const DEFAULT_MAX_DEPTH: usize = 2;
 /// ```
 #[derive(Clone, Debug)]
 pub struct DecisionTreeBuilder<'a> {
-    sample: &'a Sample,
+    features: &'a Features,
     n_bins: HashMap<&'a str, usize>,
     max_depth: Depth,
     split_by: SplitBy,
@@ -61,7 +61,10 @@ pub struct DecisionTreeBuilder<'a> {
 }
 
 impl<'a> DecisionTreeBuilder<'a> {
-    /// Creates a builder for `sample` with the default parameters.
+    /// Creates a builder for the features of `sample` (a [`Sample`](crate::Sample) or
+    /// [`Features`]) with the default parameters. Only the columns are read;
+    /// labels come with the sample passed to
+    /// [`produce`](crate::WeakLearner::produce).
     ///
     /// Time complexity: `O(m log m)` per feature (counting distinct values),
     /// where `m` is the number of examples.
@@ -74,7 +77,7 @@ impl<'a> DecisionTreeBuilder<'a> {
     /// # use std::io::BufReader;
     /// # use miniboosts::{Features, Sample};
     /// # let csv = b"x,y,class\n-2,0,-1\n-1,1,-1\n-1,-1,-1\n1,0,1\n2,1,1\n1,-1,1\n";
-    /// # let sample = Features::from_reader(BufReader::new(&csv[..]), true)
+    /// # let sample: Sample = Features::from_reader(BufReader::new(&csv[..]), true)
     /// #     .unwrap()
     /// #     .set_target("class").unwrap();
     /// use miniboosts::{DecisionTreeBuilder, WeakLearner};
@@ -87,8 +90,8 @@ impl<'a> DecisionTreeBuilder<'a> {
     /// // `x` takes 4 distinct values and `y` takes 3.
     /// assert!(info.contains(&("# of bins (max)", "4".to_string())));
     /// ```
-    pub fn new(sample: &'a Sample) -> Self {
-        let n_bins = sample
+    pub fn new(features: &'a Features) -> Self {
+        let n_bins = features
             .features()
             .iter()
             .map(|feat| {
@@ -100,7 +103,7 @@ impl<'a> DecisionTreeBuilder<'a> {
         let split_by = SplitBy::Entropy;
 
         Self {
-            sample,
+            features,
             n_bins,
             max_depth,
             split_by,
@@ -124,7 +127,7 @@ impl<'a> DecisionTreeBuilder<'a> {
     ///
     /// let rows = vec![vec![-2.0], vec![-1.0], vec![0.0], vec![1.0], vec![2.0], vec![3.0]];
     /// let y = [-1.0, -1.0, 1.0, 1.0, -1.0, -1.0];
-    /// let sample = Sample::from_dense(&rows, &y).unwrap();
+    /// let sample: Sample = Sample::from_dense(&rows, &y).unwrap();
     /// let uniform = vec![1.0 / 6.0; 6];
     ///
     /// let stump = DecisionTreeBuilder::new(&sample).max_depth(1).build();
@@ -152,7 +155,7 @@ impl<'a> DecisionTreeBuilder<'a> {
     /// # use std::io::BufReader;
     /// # use miniboosts::{Features, Sample};
     /// # let csv = b"x,y,class\n-2,0,-1\n-1,1,-1\n-1,-1,-1\n1,0,1\n2,1,1\n1,-1,1\n";
-    /// # let sample = Features::from_reader(BufReader::new(&csv[..]), true)
+    /// # let sample: Sample = Features::from_reader(BufReader::new(&csv[..]), true)
     /// #     .unwrap()
     /// #     .set_target("class").unwrap();
     /// use miniboosts::{DecisionTreeBuilder, SplitBy, WeakLearner};
@@ -195,7 +198,7 @@ impl<'a> DecisionTreeBuilder<'a> {
     /// use miniboosts::{Classifier, DecisionTreeBuilder, Features, Sample, WeakLearner};
     ///
     /// let csv = b"x,class\n-2,-1\n-1,-1\n1,1\n2,1\n";
-    /// let sample = Features::from_reader(BufReader::new(&csv[..]), true)
+    /// let sample: Sample = Features::from_reader(BufReader::new(&csv[..]), true)
     ///     .unwrap()
     ///     .set_target("class").unwrap();
     /// let uniform = vec![0.25; 4];
@@ -247,7 +250,7 @@ impl<'a> DecisionTreeBuilder<'a> {
     /// use miniboosts::{Classifier, DecisionTreeBuilder, Sample, WeakLearner};
     ///
     /// let rows = vec![vec![0.0], vec![0.1], vec![100.0]];
-    /// let sample = Sample::from_dense(&rows, &[-1.0, 1.0, 1.0]).unwrap();
+    /// let sample: Sample = Sample::from_dense(&rows, &[-1.0, 1.0, 1.0]).unwrap();
     /// let uniform = [1.0 / 3.0; 3];
     ///
     /// // Two bins for three values: `0` and `0.1` share the first.
@@ -278,7 +281,7 @@ impl<'a> DecisionTreeBuilder<'a> {
     /// ```
     /// use miniboosts::{DecisionTreeBuilder, LeafConfidence, Sample, SplitBy, WeakLearner};
     ///
-    /// let sample = Sample::from_dense(&[vec![0.0], vec![1.0]], &[-1.0, 1.0]).unwrap();
+    /// let sample: Sample = Sample::from_dense(&[vec![0.0], vec![1.0]], &[-1.0, 1.0]).unwrap();
     /// let stump = DecisionTreeBuilder::new(&sample)
     ///     .max_depth(1)
     ///     .split_by(SplitBy::Edge)
@@ -306,7 +309,7 @@ impl<'a> DecisionTreeBuilder<'a> {
     /// # use std::io::BufReader;
     /// # use miniboosts::{Features, Sample};
     /// # let csv = b"x,y,class\n-2,0,-1\n-1,1,-1\n-1,-1,-1\n1,0,1\n2,1,1\n1,-1,1\n";
-    /// # let sample = Features::from_reader(BufReader::new(&csv[..]), true)
+    /// # let sample: Sample = Features::from_reader(BufReader::new(&csv[..]), true)
     /// #     .unwrap()
     /// #     .set_target("class").unwrap();
     /// use miniboosts::{DecisionTreeBuilder, WeakLearner};
@@ -318,7 +321,7 @@ impl<'a> DecisionTreeBuilder<'a> {
     /// ```
     pub fn build(self) -> DecisionTree<'a> {
         let bins = self
-            .sample
+            .features
             .features()
             .iter()
             .map(|feature| {
@@ -336,7 +339,7 @@ impl<'a> DecisionTreeBuilder<'a> {
 
         DecisionTree::new(
             bins,
-            self.sample,
+            self.features,
             self.split_by,
             self.max_depth,
             self.leaf_confidence,

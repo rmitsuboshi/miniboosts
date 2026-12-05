@@ -1,6 +1,6 @@
 use rayon::prelude::*;
 
-use crate::core::{Sample, WeakLearner, binning::*, tree::*};
+use crate::core::{Features, Sample, WeakLearner, binning::*, tree::*};
 
 use crate::weak_learners::tree::decision_tree::{
     classifier::DecisionTreeClassifier,
@@ -166,9 +166,9 @@ use std::fmt;
 #[derive(Debug)]
 pub struct DecisionTree<'a> {
     bins: HashMap<&'a str, Bins>,
-    // The sample the bins were cut from, and the bins of the values of each
-    // of its features, in column order.
-    sample: &'a Sample,
+    // The features the bins were cut from, and the bins of the values of
+    // each of them, in column order.
+    features: &'a Features,
     bin_index: Vec<BinIndex>,
     split_by: SplitBy,
     max_depth: Depth,
@@ -216,19 +216,19 @@ impl<'a> DecisionTree<'a> {
     #[inline]
     pub(super) fn new(
         bins: HashMap<&'a str, Bins>,
-        sample: &'a Sample,
+        features: &'a Features,
         split_by: SplitBy,
         max_depth: Depth,
         leaf_confidence: LeafConfidence,
     ) -> Self {
-        let bin_index = sample
+        let bin_index = features
             .features()
             .par_iter()
             .map(|feature| bins[feature.name()].index(feature))
             .collect();
         Self {
             bins,
-            sample,
+            features,
             bin_index,
             split_by,
             max_depth,
@@ -298,6 +298,15 @@ impl<'a> DecisionTree<'a> {
     }
 }
 
+impl DecisionTree<'_> {
+    /// Whether `produce` on `sample` reuses the bin indices cut when the
+    /// tree was built: exactly when `sample` shares the builder's feature
+    /// columns ([`Features::same_features`]), whatever its labels.
+    pub(crate) fn uses_cache(&self, sample: &Features) -> bool {
+        sample.same_features(self.features)
+    }
+}
+
 impl WeakLearner for DecisionTree<'_> {
     type Hypothesis = DecisionTreeClassifier;
 
@@ -336,16 +345,17 @@ impl WeakLearner for DecisionTree<'_> {
             "zero vector is given as a distribution. dist is: {dist:?}"
         );
 
-        // The cached bin indices describe the rows of the builder's sample.
-        // `self` borrows that sample, so the same address means the same,
-        // unchanged data; any other sample is binned row by row.
+        // The cached bin indices describe the rows of the builder's feature
+        // columns. A sample sharing those columns (e.g. one made with
+        // `Sample::with_target`) has the same rows, so it uses the cache with
+        // its own labels; any other sample is binned row by row.
         let mut labels = sample
             .target()
             .iter()
             .map(|&y| y as i32)
             .collect::<Vec<_>>();
         let label_index;
-        let cache = if std::ptr::eq(sample, self.sample) {
+        let cache = if self.uses_cache(sample) {
             let row_labels = labels.clone();
             labels.sort_unstable();
             labels.dedup();
@@ -461,6 +471,52 @@ impl fmt::Display for DecisionTree<'_> {
 #[cfg(test)]
 mod tests {
     use crate::{Classifier, DecisionTreeBuilder, LeafConfidence, Sample, SplitBy, WeakLearner};
+
+    /// Six rows, two features; the tree caches the bins of these rows.
+    fn six_rows(labels: &[f64]) -> Sample {
+        let rows = (0..6)
+            .map(|i| vec![i as f64, (i * 7 % 6) as f64])
+            .collect::<Vec<_>>();
+        Sample::from_dense(&rows, labels).unwrap()
+    }
+
+    #[test]
+    fn cache_applies_to_with_target_sample() {
+        let s = six_rows(&[-1.0, -1.0, 1.0, -1.0, 1.0, 1.0]);
+        let flipped = vec![1.0, -1.0, -1.0, 1.0, 1.0, -1.0];
+        let t = s.with_target::<crate::Binary>(flipped.clone());
+        let tree = DecisionTreeBuilder::new(&s).max_depth(2).build();
+        assert!(tree.uses_cache(&t));
+
+        // A rebuilt sample with the same values takes the uncached path.
+        let rebuilt = six_rows(&flipped);
+        let fresh = DecisionTreeBuilder::new(&rebuilt).max_depth(2).build();
+        assert!(!fresh.uses_cache(&t));
+        let d = [0.1, 0.2, 0.15, 0.25, 0.2, 0.1];
+        let cached = tree.produce(&t, &d);
+        let uncached = fresh.produce(&rebuilt, &d);
+        let bits = |v: Vec<f64>| v.into_iter().map(f64::to_bits).collect::<Vec<_>>();
+        assert_eq!(
+            bits(cached.confidence_all(&t)),
+            bits(uncached.confidence_all(&t))
+        );
+        assert_eq!(cached.predict_all(&t), uncached.predict_all(&t));
+    }
+
+    #[test]
+    fn cache_skipped_for_other_features() {
+        let train = six_rows(&[-1.0, -1.0, 1.0, -1.0, 1.0, 1.0]);
+        let test = train.select_rows(&[5, 0, 3, 2]);
+        let tree = DecisionTreeBuilder::new(&train).max_depth(2).build();
+        assert!(!tree.uses_cache(&test));
+        let uniform = [0.25; 4];
+        let got = tree.produce(&test, &uniform);
+        let want = DecisionTreeBuilder::new(&test)
+            .max_depth(2)
+            .build()
+            .produce(&test, &uniform);
+        assert_eq!(got.confidence_all(&test), want.confidence_all(&test));
+    }
 
     // A deterministic generator for test data (xorshift64).
     fn uniforms(seed: u64, n: usize) -> Vec<f64> {

@@ -81,7 +81,7 @@ use serde::{Deserialize, Serialize};
 /// // on more than three quarters of the rows.
 /// let rows: Vec<Vec<f64>> = (0..40).map(|i| vec![f64::from(i)]).collect();
 /// let y: Vec<f64> = (0..40).map(|i| if (10..20).contains(&i) { 1.0 } else { -1.0 }).collect();
-/// let sample = Sample::from_dense(&rows, &y).unwrap();
+/// let sample: Sample = Sample::from_dense(&rows, &y).unwrap();
 /// let stump = DecisionTreeBuilder::new(&sample).max_depth(1).build();
 ///
 /// let learner = BoostedLearner::new(
@@ -156,7 +156,7 @@ impl<F, W> BoostedLearner<F, W> {
     /// use miniboosts::{Sample, prelude::*};
     ///
     /// let rows = vec![vec![0.0], vec![1.0], vec![2.0], vec![3.0]];
-    /// let sample = Sample::from_dense(&rows, &[-1.0, -1.0, 1.0, 1.0]).unwrap();
+    /// let sample: Sample = Sample::from_dense(&rows, &[-1.0, -1.0, 1.0, 1.0]).unwrap();
     /// let stump = DecisionTreeBuilder::new(&sample).max_depth(1).build();
     /// // The closure sees the size of the sample it is given.
     /// let learner = BoostedLearner::new(|drawn, _| drawn.shape().0, stump).sample_size(100);
@@ -201,7 +201,7 @@ impl<F, W> BoostedLearner<F, W> {
     ///
     /// let rows: Vec<Vec<f64>> = (0..40).map(|i| vec![f64::from(i)]).collect();
     /// let y: Vec<f64> = (0..40).map(|i| if (10..20).contains(&i) { 1.0 } else { -1.0 }).collect();
-    /// let sample = Sample::from_dense(&rows, &y).unwrap();
+    /// let sample: Sample = Sample::from_dense(&rows, &y).unwrap();
     /// let stump = DecisionTreeBuilder::new(&sample).max_depth(1).build();
     ///
     /// let learner = BoostedLearner::new(
@@ -403,7 +403,7 @@ impl<O> BoostedHypothesis<O> {
     /// use miniboosts::{Sample, prelude::*};
     ///
     /// let rows = vec![vec![0.0], vec![1.0], vec![2.0]];
-    /// let sample = Sample::from_dense(&rows, &[-1.0, 1.0, 1.0]).unwrap();
+    /// let sample: Sample = Sample::from_dense(&rows, &[-1.0, 1.0, 1.0]).unwrap();
     /// let learner = BoostedLearner::new(
     ///     |drawn, weak_learner| AdaBoost::init(drawn).run(weak_learner),
     ///     NaiveBayes::new(),
