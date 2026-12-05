@@ -37,7 +37,7 @@ Document every public method and function.
 An algorithm is added only when each of these is done, or ruled out with a
 reason given to the user:
 - the library: exports in `src/lib.rs` and `src/prelude.rs`, the list in
-  `src/boosters/mod.rs` or `src/weak_learners/mod.rs`, and `MIGRATION.md`;
+  `src/boosters/<task>/mod.rs` (e.g. `src/boosters/binary/mod.rs`) or `src/weak_learners/mod.rs`, and `MIGRATION.md`;
 - the Python bindings in `python/`: native function, estimator, export,
   tests (passing on Python 3.10, the oldest version in CI), and
   `python/README.md`;

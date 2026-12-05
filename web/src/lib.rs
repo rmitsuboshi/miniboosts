@@ -3,11 +3,11 @@
 //! returns the ensemble's confidence on a square grid over `[-1, 1]^2`.
 use js_sys::Reflect;
 use miniboosts::{
-    AdditiveModel, ClassMember, Classifier, DecisionTree, DecisionTreeClassifier, FiniteClass,
-    GbmLoss, LinearClassifier, LinearOutput, MajorityVote, NaiveAggregation, NaiveBayesClassifier,
-    ObjectiveFunction, RbfHypothesis, RegressionTree, RegressionTreeBuilder,
+    AdditiveModel, Binary, ClassMember, Classifier, DecisionTree, DecisionTreeClassifier, Features,
+    FiniteClass, GbmLoss, Label, LinearClassifier, LinearOutput, MajorityVote, NaiveAggregation,
+    NaiveBayesClassifier, ObjectiveFunction, RbfHypothesis, RegressionTree, RegressionTreeBuilder,
     RegressionTreeRegressor, Regressor, Sample, ScoreLink, SoftMarginObjective,
-    TwoLayerNetworkClassifier, WeightedMajority,
+    TwoLayerNetworkClassifier, Weighted, WeightedMajority,
     core::{CurrentHypothesis, helpers::log_weighted_edge_coefficient},
     optimization::adaptive::{Adam, AdaptiveOptimizer, Adopt},
     prelude::*,
@@ -236,12 +236,13 @@ pub fn train(
         .zip(ys)
         .map(|(&x, &y)| vec![x, y])
         .collect::<Vec<_>>();
-    let sample = Sample::from_dense(&rows, Some(labels)).map_err(|e| JsError::new(&e))?;
+    let sample = Sample::from_dense(&rows, labels).map_err(|e| JsError::new(&e))?;
     // Snapshots are evaluated on the training rows followed by the test rows.
     let mut all_rows = rows;
     all_rows.extend(test_xs.iter().zip(test_ys).map(|(&x, &y)| vec![x, y]));
     let all_labels = [labels, test_labels].concat();
-    let points = Sample::from_dense(&all_rows, Some(&all_labels)).map_err(|e| JsError::new(&e))?;
+    let points =
+        Sample::<Binary>::from_dense(&all_rows, &all_labels).map_err(|e| JsError::new(&e))?;
     let p = Params(booster);
     let w = Params(weak);
 
@@ -315,7 +316,7 @@ pub fn train(
 
 /// The points of a `resolution × resolution` grid over `[-1, 1]^2`,
 /// row-major from `(-1, 1)` (top-left) to `(1, -1)` (bottom-right).
-fn square_grid(resolution: usize) -> Result<Sample, JsError> {
+fn square_grid(resolution: usize) -> Result<Features, JsError> {
     let step = 2.0 / (resolution - 1) as f64;
     let rows = (0..resolution)
         .flat_map(|r| {
@@ -323,7 +324,7 @@ fn square_grid(resolution: usize) -> Result<Sample, JsError> {
             (0..resolution).map(move |c| vec![-1.0 + c as f64 * step, y])
         })
         .collect::<Vec<_>>();
-    Sample::from_dense(&rows, None).map_err(|e| JsError::new(&e))
+    Features::from_dense(&rows).map_err(|e| JsError::new(&e))
 }
 
 /// The weak learner and its parameters, read once from JavaScript, so that
@@ -653,7 +654,7 @@ impl HardMarginStage {
 /// Runs `booster` until it stops or after `limit` rounds.
 fn run_capped<B>(mut booster: B, learner: &Learner<'_>, limit: usize) -> B::Output
 where
-    B: Booster<Hypothesis>,
+    B: Booster<Hypothesis, Problem = Weighted<Binary>>,
 {
     booster.preprocess();
     for round in 1..=limit {
@@ -687,7 +688,7 @@ enum Hypothesis {
 }
 
 impl Classifier for Hypothesis {
-    fn confidence(&self, sample: &Sample, row: usize) -> f64 {
+    fn confidence(&self, sample: &Features, row: usize) -> f64 {
         match self {
             Self::Tree(h) => h.confidence(sample, row),
             Self::Linear(h) => h.confidence(sample, row),
@@ -771,8 +772,8 @@ struct Outcome {
 /// rows followed by the test rows), and the coarse grid for timeline frames.
 struct Context<'a> {
     sample: &'a Sample,
-    points: &'a Sample,
-    frame_sample: &'a Sample,
+    points: &'a Features,
+    frame_sample: &'a Features,
 }
 
 impl Context<'_> {
@@ -1285,7 +1286,7 @@ fn fit_sparsiboost<B>(
     planned: String,
 ) -> Result<Outcome, JsError>
 where
-    B: Booster<Hypothesis, Output = WeightedMajority<Hypothesis>>
+    B: Booster<Hypothesis, Problem = Weighted<Binary>, Output = WeightedMajority<Hypothesis>>
         + CurrentHypothesis<Output = WeightedMajority<Hypothesis>>,
 {
     let name = stage.name().to_string();
@@ -1405,7 +1406,7 @@ fn no_check<B>(_: &B) -> Result<Option<&'static str>, String> {
 
 /// Counts the weak-learner calls, since boosters may stop at the start of a
 /// round without producing a hypothesis.
-struct Counting<'a, W: WeakLearner> {
+struct Counting<'a, W, H> {
     inner: &'a W,
     calls: Cell<usize>,
     /// The distribution of the latest call, shown as example weights.
@@ -1417,8 +1418,8 @@ struct Counting<'a, W: WeakLearner> {
     alpha_sum: Cell<f64>,
     /// If set, every hypothesis with its predictions on these points and
     /// this frame grid, for composing snapshots cheaply.
-    eval: Option<(&'a Sample, &'a Sample)>,
-    cache: RefCell<Cache<W::Hypothesis>>,
+    eval: Option<(&'a Features, &'a Features)>,
+    cache: RefCell<Cache<H>>,
 }
 
 /// The hypotheses produced so far, in order, with their predictions on the
@@ -1444,28 +1445,31 @@ impl<H> Default for Cache<H> {
 /// What snapshots are composed from: the confidences of classifiers and the
 /// real-valued outputs of regressors.
 trait Scores {
-    fn scores(&self, sample: &Sample) -> Vec<f64>;
+    fn scores(&self, sample: &Features) -> Vec<f64>;
 }
 
 impl Scores for Hypothesis {
-    fn scores(&self, sample: &Sample) -> Vec<f64> {
+    fn scores(&self, sample: &Features) -> Vec<f64> {
         self.confidence_all(sample)
     }
 }
 
 impl Scores for RegressionTreeRegressor {
-    fn scores(&self, sample: &Sample) -> Vec<f64> {
+    fn scores(&self, sample: &Features) -> Vec<f64> {
         Regressor::predict_all(self, sample)
     }
 }
 
-impl<'a, W> WeakLearner for Counting<'a, W>
+// Wraps the weak learner of any booster: binary boosters pose
+// `Weighted<Binary>`, gradient boosting and LogitBoost `Weighted<Real>`.
+impl<L, W, H> WeakLearner<Weighted<L>> for Counting<'_, W, H>
 where
-    W: WeakLearner,
-    W::Hypothesis: Scores + Clone,
+    L: Label<Target = Vec<f64>>,
+    W: WeakLearner<Weighted<L>, Hypothesis = H>,
+    H: Scores + Clone,
 {
-    type Hypothesis = W::Hypothesis;
-    fn produce(&self, sample: &Sample, dist: &[f64]) -> Self::Hypothesis {
+    type Hypothesis = H;
+    fn produce(&self, sample: &Sample<L>, dist: &[f64]) -> H {
         self.calls.set(self.calls.get() + 1);
         dist.clone_into(&mut self.dist.borrow_mut());
         let h = self.inner.produce(sample, dist);
@@ -1666,7 +1670,7 @@ impl<B, F: Classifier + 'static> Trained<B, F> {
 /// a thinned set of rounds, together with `objective`. The last round is
 /// always kept and shows the final model.
 #[allow(clippy::too_many_arguments)]
-fn run<B, W, C>(
+fn run<B, W, H, C>(
     mut booster: B,
     ctx: &Context<'_>,
     learner: &W,
@@ -1674,13 +1678,13 @@ fn run<B, W, C>(
     record: bool,
     objective: Objective,
     check: C,
-) -> Result<Trained<B, <B as Booster<W::Hypothesis>>::Output>, JsError>
+) -> Result<Trained<B, <B as Booster<H>>::Output>, JsError>
 where
-    W: WeakLearner,
-    W::Hypothesis: Scores + Clone,
-    B: Booster<W::Hypothesis> + CurrentHypothesis,
-    <B as Booster<W::Hypothesis>>::Output: Classifier + Snapshot<W::Hypothesis>,
-    <B as CurrentHypothesis>::Output: Snapshot<W::Hypothesis>,
+    H: Scores + Clone,
+    B: Booster<H> + CurrentHypothesis,
+    for<'a> Counting<'a, W, H>: WeakLearner<B::Problem, Hypothesis = H>,
+    <B as Booster<H>>::Output: Classifier + Snapshot<H>,
+    <B as CurrentHypothesis>::Output: Snapshot<H>,
     C: Fn(&B) -> Result<Option<&'static str>, String>,
 {
     let learner = Counting {
@@ -1856,10 +1860,10 @@ mod tests {
             rows.push(vec![0.6 * x, 0.6 * y]);
             labels.push(label);
         }
-        Sample::from_dense(&rows, Some(&labels)).unwrap()
+        Sample::from_dense(&rows, &labels).unwrap()
     }
 
-    fn counting<'a, W: WeakLearner>(inner: &'a W) -> Counting<'a, W> {
+    fn counting<W, H>(inner: &W) -> Counting<'_, W, H> {
         Counting {
             inner,
             calls: Cell::new(0),
@@ -1873,12 +1877,12 @@ mod tests {
 
     /// Snapshots composed from cached predictions must equal the direct
     /// evaluation `confidence_all` exactly (same terms, same summation order).
-    fn check_cached_snapshots<B, W>(mut booster: B, learner: &W)
+    fn check_cached_snapshots<B, W, H>(mut booster: B, learner: &W)
     where
-        W: WeakLearner,
-        W::Hypothesis: Scores + Clone,
-        B: Booster<W::Hypothesis> + CurrentHypothesis,
-        <B as CurrentHypothesis>::Output: Snapshot<W::Hypothesis> + Classifier,
+        H: Scores + Clone,
+        B: Booster<H> + CurrentHypothesis,
+        for<'a> Counting<'a, W, H>: WeakLearner<B::Problem, Hypothesis = H>,
+        <B as CurrentHypothesis>::Output: Snapshot<H> + Classifier,
     {
         let s = sample();
         let frame = square_grid(9).unwrap();
@@ -1982,7 +1986,7 @@ mod tests {
         weight: impl Fn(f64) -> f64,
     ) -> Vec<f64>
     where
-        B: Booster<Hypothesis> + CurrentHypothesis,
+        B: Booster<Hypothesis, Problem = Weighted<Binary>> + CurrentHypothesis,
         <B as CurrentHypothesis>::Output: Classifier,
     {
         let s = sample();
@@ -2117,12 +2121,12 @@ mod tests {
         let test_rows = (0..s.shape().0)
             .map(|i| vec![s["feature_0"][i] + 0.05, s["feature_1"][i] - 0.03])
             .collect::<Vec<_>>();
-        let test = Sample::from_dense(&test_rows, None).unwrap();
+        let test = Features::from_dense(&test_rows).unwrap();
         let mut all_rows = (0..s.shape().0)
             .map(|i| vec![s["feature_0"][i], s["feature_1"][i]])
             .collect::<Vec<_>>();
         all_rows.extend(test_rows.iter().cloned());
-        let points = Sample::from_dense(&all_rows, None).unwrap();
+        let points = Features::from_dense(&all_rows).unwrap();
         let frame = square_grid(5).unwrap();
         let ctx = Context {
             sample: &s,

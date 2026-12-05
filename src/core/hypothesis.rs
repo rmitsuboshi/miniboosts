@@ -1,6 +1,6 @@
 //! Prediction traits: [`Classifier`] for confidence-rated binary classifiers
 //! and [`Regressor`] for real-valued predictors.
-use crate::core::Sample;
+use crate::core::Features;
 use std::sync::Arc;
 
 /// A confidence-rated binary classifier.
@@ -18,22 +18,23 @@ use std::sync::Arc;
 /// A hand-written confidence-rated classifier: `clamp(x / scale, -1, 1)`.
 /// ```
 /// use std::io::BufReader;
-/// use miniboosts::{Classifier, Sample};
+/// use miniboosts::{Classifier, Features, Sample};
 ///
 /// struct Ramp {
 ///     scale: f64,
 /// }
 ///
 /// impl Classifier for Ramp {
-///     fn confidence(&self, sample: &Sample, row: usize) -> f64 {
+///     fn confidence(&self, sample: &Features, row: usize) -> f64 {
 ///         (sample["x"][row] / self.scale).clamp(-1.0, 1.0)
 ///     }
 /// }
 ///
 /// let csv = b"x,class\n-4,-1\n-1,-1\n0,1\n1,1\n4,1\n";
-/// let sample = Sample::from_reader(BufReader::new(&csv[..]), true)
+/// let sample: Sample = Features::from_reader(BufReader::new(&csv[..]), true)
 ///     .unwrap()
-///     .set_target("class");
+///     .set_target("class")
+///     .unwrap();
 /// let h = Ramp { scale: 2.0 };
 ///
 /// // One example at a time ...
@@ -59,13 +60,13 @@ pub trait Classifier {
     ///
     /// Implementations typically panic if `row` is out of bounds or if
     /// `sample` lacks a feature the hypothesis uses.
-    fn confidence(&self, sample: &Sample, row: usize) -> f64;
+    fn confidence(&self, sample: &Features, row: usize) -> f64;
 
     /// Predicts the label (`-1` or `+1`) of the example at index `row` of
     /// `sample`: `+1` if `confidence >= 0` and `-1` otherwise.
     /// A confidence of exactly `0` (or `-0.0`) is mapped to `+1`;
     /// a NaN confidence is mapped to `-1`.
-    fn predict(&self, sample: &Sample, row: usize) -> i64 {
+    fn predict(&self, sample: &Features, row: usize) -> i64 {
         let conf = self.confidence(sample, row);
         if conf >= 0.0 { 1 } else { -1 }
     }
@@ -73,7 +74,7 @@ pub trait Classifier {
     /// Returns [`Classifier::confidence`] for every example of `sample`,
     /// in row order. Boosters compute training margins through this method,
     /// so an override must return the same values as `confidence`.
-    fn confidence_all(&self, sample: &Sample) -> Vec<f64> {
+    fn confidence_all(&self, sample: &Features) -> Vec<f64> {
         let n_sample = sample.shape().0;
         (0..n_sample)
             .map(|row| self.confidence(sample, row))
@@ -82,7 +83,7 @@ pub trait Classifier {
 
     /// Returns [`Classifier::predict`] for every example of `sample`,
     /// in row order.
-    fn predict_all(&self, sample: &Sample) -> Vec<i64> {
+    fn predict_all(&self, sample: &Features) -> Vec<i64> {
         let n_sample = sample.shape().0;
         (0..n_sample)
             .map(|row| self.predict(sample, row))
@@ -97,11 +98,11 @@ pub trait Classifier {
 /// # Examples
 /// ```
 /// use std::sync::Arc;
-/// use miniboosts::{Classifier, Sample};
+/// use miniboosts::{Classifier, Features, Sample};
 ///
 /// struct Positive;
 /// impl Classifier for Positive {
-///     fn confidence(&self, _: &Sample, _: usize) -> f64 {
+///     fn confidence(&self, _: &Features, _: usize) -> f64 {
 ///         0.5
 ///     }
 /// }
@@ -112,19 +113,19 @@ pub trait Classifier {
 /// assert_eq!(h.predict(&sample, 0), 1);
 /// ```
 impl<H: Classifier + ?Sized> Classifier for Arc<H> {
-    fn confidence(&self, sample: &Sample, row: usize) -> f64 {
+    fn confidence(&self, sample: &Features, row: usize) -> f64 {
         (**self).confidence(sample, row)
     }
 
-    fn predict(&self, sample: &Sample, row: usize) -> i64 {
+    fn predict(&self, sample: &Features, row: usize) -> i64 {
         (**self).predict(sample, row)
     }
 
-    fn confidence_all(&self, sample: &Sample) -> Vec<f64> {
+    fn confidence_all(&self, sample: &Features) -> Vec<f64> {
         (**self).confidence_all(sample)
     }
 
-    fn predict_all(&self, sample: &Sample) -> Vec<i64> {
+    fn predict_all(&self, sample: &Features) -> Vec<i64> {
         (**self).predict_all(sample)
     }
 }
@@ -141,7 +142,7 @@ impl<H: Classifier + ?Sized> Classifier for Arc<H> {
 ///
 /// # Examples
 /// ```
-/// use miniboosts::{Regressor, Sample, WeightedMajority};
+/// use miniboosts::{Regressor, Features, Sample, WeightedMajority};
 ///
 /// // A linear model `w * x_0 + b`.
 /// struct Linear {
@@ -150,13 +151,13 @@ impl<H: Classifier + ?Sized> Classifier for Arc<H> {
 /// }
 ///
 /// impl Regressor for Linear {
-///     fn predict(&self, sample: &Sample, row: usize) -> f64 {
+///     fn predict(&self, sample: &Features, row: usize) -> f64 {
 ///         self.w * sample["feature_0"][row] + self.b
 ///     }
 /// }
 ///
 /// let rows = vec![vec![0.0], vec![1.0], vec![2.0]];
-/// let sample = Sample::from_dense(&rows, None).unwrap();
+/// let sample = Features::from_dense(&rows).unwrap();
 /// let f = Linear { w: 2.0, b: 1.0 };
 /// assert_eq!(f.predict(&sample, 2), 5.0);
 /// assert_eq!(f.predict_all(&sample), vec![1.0, 3.0, 5.0]);
@@ -170,11 +171,11 @@ impl<H: Classifier + ?Sized> Classifier for Arc<H> {
 /// ```
 pub trait Regressor {
     /// Predicts the target value of the example at index `row` of `sample`.
-    fn predict(&self, sample: &Sample, row: usize) -> f64;
+    fn predict(&self, sample: &Features, row: usize) -> f64;
 
     /// Returns [`Regressor::predict`] for every example of `sample`,
     /// in row order.
-    fn predict_all(&self, sample: &Sample) -> Vec<f64> {
+    fn predict_all(&self, sample: &Features) -> Vec<f64> {
         let n_sample = sample.shape().0;
         (0..n_sample)
             .map(|row| self.predict(sample, row))

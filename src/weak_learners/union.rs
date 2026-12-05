@@ -60,9 +60,9 @@ pub type DynClassifier = Arc<dyn Classifier + Send + Sync>;
 /// use miniboosts::{Sample, prelude::*};
 ///
 /// let csv = b"x,y,class\n-2,0,-1\n-1,1,-1\n-1,-1,-1\n1,0,1\n2,1,1\n1,-1,1\n";
-/// let sample = Sample::from_reader(BufReader::new(&csv[..]), true)
+/// let sample = Features::from_reader(BufReader::new(&csv[..]), true)
 ///     .unwrap()
-///     .set_target("class");
+///     .set_target("class").unwrap();
 /// // The members return different hypothesis types.
 /// let learner = WeakLearnerUnion::new()
 ///     .with(DecisionTreeBuilder::new(&sample).max_depth(1).build())
@@ -204,7 +204,7 @@ mod tests {
     struct Table(Vec<f64>);
 
     impl Classifier for Table {
-        fn confidence(&self, _: &Sample, row: usize) -> f64 {
+        fn confidence(&self, _: &Features, row: usize) -> f64 {
             self.0[row]
         }
     }
@@ -221,7 +221,7 @@ mod tests {
 
     fn four_examples() -> Sample {
         let rows = vec![vec![-2.0], vec![-1.0], vec![1.0], vec![2.0]];
-        Sample::from_dense(&rows, Some(&[-1.0, -1.0, 1.0, 1.0])).unwrap()
+        Sample::from_dense(&rows, &[-1.0, -1.0, 1.0, 1.0]).unwrap()
     }
 
     #[test]
@@ -256,7 +256,7 @@ mod tests {
         let n = 16;
         let rows: Vec<Vec<f64>> = (0..n).map(|i| vec![i as f64]).collect();
         let target: Vec<f64> = (0..n).map(|i| if i < 8 { -1.0 } else { 1.0 }).collect();
-        let sample = Sample::from_dense(&rows, Some(&target)).unwrap();
+        let sample = Sample::from_dense(&rows, &target).unwrap();
         let dist = vec![1.0 / n as f64; n];
         // Member k misclassifies only example k: all edges equal 7/8 exactly.
         let wrong_at = |k: usize| {
@@ -306,7 +306,7 @@ mod tests {
             vec![-0.5, 0.0],
         ];
         let target = [-1.0, -1.0, 1.0, 1.0, -1.0, 1.0];
-        let sample = Sample::from_dense(&rows, Some(&target)).unwrap();
+        let sample = Sample::from_dense(&rows, &target).unwrap();
         let tree = || DecisionTreeBuilder::new(&sample).max_depth(1).build();
         let union = WeakLearnerUnion::new().with(tree()).with(NaiveBayes::new());
         for dist in [

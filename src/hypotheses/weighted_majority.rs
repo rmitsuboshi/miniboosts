@@ -3,7 +3,7 @@
 //! [`WeightedMajority`] owns its weights and hypotheses and is the output of
 //! most boosters; [`RefWeightedMajority`] borrows them.
 
-use crate::core::{Classifier, Regressor, Sample, tools::helpers};
+use crate::core::{Classifier, Features, Regressor, tools::helpers};
 use serde::{Deserialize, Serialize};
 
 /// A weighted combination of hypotheses that borrows its weights and
@@ -21,12 +21,12 @@ use serde::{Deserialize, Serialize};
 /// Evaluate a prefix of an ensemble without copying it, e.g. to trace test
 /// accuracy as a function of the number of rounds.
 /// ```
-/// use miniboosts::{Classifier, Sample};
+/// use miniboosts::{Classifier, Features, Sample};
 /// use miniboosts::hypotheses::RefWeightedMajority;
 ///
 /// struct Constant(f64);
 /// impl Classifier for Constant {
-///     fn confidence(&self, _: &Sample, _: usize) -> f64 {
+///     fn confidence(&self, _: &Features, _: usize) -> f64 {
 ///         self.0
 ///     }
 /// }
@@ -66,7 +66,7 @@ impl<H> Classifier for RefWeightedMajority<'_, H>
 where
     H: Classifier,
 {
-    fn confidence(&self, sample: &Sample, row: usize) -> f64 {
+    fn confidence(&self, sample: &Features, row: usize) -> f64 {
         self.weights
             .iter()
             .zip(self.hypotheses)
@@ -77,11 +77,11 @@ where
     /// Same values as [`Classifier::confidence`] row by row, accumulated
     /// hypothesis by hypothesis in the same order, so that each hypothesis
     /// can evaluate all rows at once.
-    fn confidence_all(&self, sample: &Sample) -> Vec<f64> {
+    fn confidence_all(&self, sample: &Features) -> Vec<f64> {
         weighted_confidence_all(self.weights.iter().zip(self.hypotheses.iter()), sample)
     }
 
-    fn predict_all(&self, sample: &Sample) -> Vec<i64> {
+    fn predict_all(&self, sample: &Features) -> Vec<i64> {
         self.confidence_all(sample)
             .into_iter()
             .map(|conf| if conf >= 0.0 { 1 } else { -1 })
@@ -91,7 +91,7 @@ where
 
 fn weighted_confidence_all<'a, H>(
     terms: impl Iterator<Item = (&'a f64, &'a H)>,
-    sample: &Sample,
+    sample: &Features,
 ) -> Vec<f64>
 where
     H: Classifier + 'a,
@@ -109,7 +109,7 @@ impl<H> Regressor for RefWeightedMajority<'_, H>
 where
     H: Regressor,
 {
-    fn predict(&self, sample: &Sample, row: usize) -> f64 {
+    fn predict(&self, sample: &Features, row: usize) -> f64 {
         self.weights
             .iter()
             .zip(self.hypotheses)
@@ -119,7 +119,7 @@ where
 }
 
 /// A weighted combination of hypotheses; the output of every booster in this
-/// crate except [`GraphSeparationBoosting`](crate::boosters::graph_separation_boosting::GraphSeparationBoosting).
+/// crate except [`GraphSeparationBoosting`](crate::boosters::binary::graph_separation_boosting::GraphSeparationBoosting).
 ///
 /// As a [`Classifier`], its confidence on an example `x` is
 /// ```txt
@@ -134,7 +134,7 @@ where
 /// return weights with `‖w‖_1 = 1`. Weights can be negative (for example, an
 /// AdaBoost coefficient of a hypothesis with negative edge), so the weights
 /// are not necessarily a convex combination.
-/// [`CorrectiveErlpBoost`](crate::boosters::corrective_erlpboost::CorrectiveErlpBoost)
+/// [`CorrectiveErlpBoost`](crate::boosters::binary::corrective_erlpboost::CorrectiveErlpBoost)
 /// constructs it directly and keeps weights whose sum can be below one.
 ///
 /// It implements [`serde::Serialize`] and [`serde::Deserialize`] when `H`
@@ -149,9 +149,9 @@ where
 /// use miniboosts::Sample;
 ///
 /// let csv = b"x,y,class\n-2,0,-1\n-1,1,-1\n-1,-1,-1\n1,0,1\n2,1,1\n1,-1,1\n";
-/// let sample = Sample::from_reader(BufReader::new(&csv[..]), true)
+/// let sample = Features::from_reader(BufReader::new(&csv[..]), true)
 ///     .unwrap()
-///     .set_target("class");
+///     .set_target("class").unwrap();
 /// let tree = DecisionTreeBuilder::new(&sample).max_depth(1).build();
 /// let f = AdaBoost::init(&sample).run(&tree);
 ///
@@ -187,12 +187,12 @@ impl<H: Clone> WeightedMajority<H> {
     ///
     /// # Examples
     /// ```
-    /// use miniboosts::{Classifier, Sample, WeightedMajority};
+    /// use miniboosts::{Classifier, Features, Sample, WeightedMajority};
     ///
     /// #[derive(Clone, Debug, PartialEq)]
     /// struct Constant(f64);
     /// impl Classifier for Constant {
-    ///     fn confidence(&self, _: &Sample, _: usize) -> f64 {
+    ///     fn confidence(&self, _: &Features, _: usize) -> f64 {
     ///         self.0
     ///     }
     /// }
@@ -239,11 +239,11 @@ impl<H> WeightedMajority<H> {
     ///
     /// # Examples
     /// ```
-    /// use miniboosts::{Classifier, Sample, WeightedMajority};
+    /// use miniboosts::{Classifier, Features, Sample, WeightedMajority};
     ///
     /// struct Constant(f64);
     /// impl Classifier for Constant {
-    ///     fn confidence(&self, _: &Sample, _: usize) -> f64 {
+    ///     fn confidence(&self, _: &Features, _: usize) -> f64 {
     ///         self.0
     ///     }
     /// }
@@ -303,7 +303,7 @@ impl<H> Classifier for WeightedMajority<H>
 where
     H: Classifier,
 {
-    fn confidence(&self, sample: &Sample, row: usize) -> f64 {
+    fn confidence(&self, sample: &Features, row: usize) -> f64 {
         self.weights
             .iter()
             .zip(&self.hypotheses[..])
@@ -314,11 +314,11 @@ where
     /// Same values as [`Classifier::confidence`] row by row, accumulated
     /// hypothesis by hypothesis in the same order, so that each hypothesis
     /// can evaluate all rows at once.
-    fn confidence_all(&self, sample: &Sample) -> Vec<f64> {
+    fn confidence_all(&self, sample: &Features) -> Vec<f64> {
         weighted_confidence_all(self.weights.iter().zip(self.hypotheses.iter()), sample)
     }
 
-    fn predict_all(&self, sample: &Sample) -> Vec<i64> {
+    fn predict_all(&self, sample: &Features) -> Vec<i64> {
         self.confidence_all(sample)
             .into_iter()
             .map(|conf| if conf >= 0.0 { 1 } else { -1 })
@@ -330,7 +330,7 @@ impl<H> Regressor for WeightedMajority<H>
 where
     H: Regressor,
 {
-    fn predict(&self, sample: &Sample, row: usize) -> f64 {
+    fn predict(&self, sample: &Features, row: usize) -> f64 {
         self.weights
             .iter()
             .zip(&self.hypotheses[..])
@@ -342,11 +342,12 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Sample;
 
     #[derive(Clone, Debug, PartialEq)]
     struct Constant(f64);
     impl Classifier for Constant {
-        fn confidence(&self, _: &Sample, _: usize) -> f64 {
+        fn confidence(&self, _: &Features, _: usize) -> f64 {
             self.0
         }
     }

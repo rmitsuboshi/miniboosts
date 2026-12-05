@@ -29,9 +29,9 @@
 //! use miniboosts::Sample; // not part of the prelude
 //!
 //! let csv = b"x,y,class\n-2,0,-1\n-1,1,-1\n-1,-1,-1\n1,0,1\n2,1,1\n1,-1,1\n";
-//! let sample = Sample::from_reader(BufReader::new(&csv[..]), true)
+//! let sample = Features::from_reader(BufReader::new(&csv[..]), true)
 //!     .unwrap()
-//!     .set_target("class");
+//!     .set_target("class").unwrap();
 //!
 //! // `DecisionTreeBuilder`, `SplitBy`, `AdaBoost`, and the traits providing
 //! // `run` (`Booster`) and `predict_all` (`Classifier`) all come from the
@@ -49,27 +49,29 @@
 //! assert_eq!(f.predict_all(&sample), vec![-1, -1, -1, 1, 1, 1]);
 //! ```
 
-pub use crate::core::{Booster, Classifier, SampleReader, WeakLearner};
+pub use crate::core::{
+    Binary, Booster, Classifier, Features, Real, SampleReader, WeakLearner, Weighted,
+};
 
-pub use crate::boosters::adaboost::AdaBoost;
-pub use crate::boosters::adaboostv::AdaBoostV;
-pub use crate::boosters::arcgv::ArcGv;
-pub use crate::boosters::bbm::BoostByMajority;
-pub use crate::boosters::brownboost::BrownBoost;
-pub use crate::boosters::corrective_erlpboost::CorrectiveErlpBoost;
-pub use crate::boosters::erlpboost::ErlpBoost;
-pub use crate::boosters::gradient_boosting::{GbmLoss, GradientBoosting};
-pub use crate::boosters::graph_separation_boosting::GraphSeparationBoosting;
-pub use crate::boosters::logitboost::LogitBoost;
-pub use crate::boosters::lpboost::LpBoost;
-pub use crate::boosters::madaboost::MadaBoost;
-pub use crate::boosters::mlpboost::MlpBoost;
-pub use crate::boosters::robustboost::RobustBoost;
-pub use crate::boosters::smoothboost::SmoothBoost;
-pub use crate::boosters::softboost::SoftBoost;
-pub use crate::boosters::sparsiboost::SparsiBoost;
-pub use crate::boosters::subsample_majority::{LarsenRitzert, MajorityOfFive};
-pub use crate::boosters::totalboost::TotalBoost;
+pub use crate::boosters::binary::adaboost::AdaBoost;
+pub use crate::boosters::binary::adaboostv::AdaBoostV;
+pub use crate::boosters::binary::arcgv::ArcGv;
+pub use crate::boosters::binary::bbm::BoostByMajority;
+pub use crate::boosters::binary::brownboost::BrownBoost;
+pub use crate::boosters::binary::corrective_erlpboost::CorrectiveErlpBoost;
+pub use crate::boosters::binary::erlpboost::ErlpBoost;
+pub use crate::boosters::binary::gradient_boosting::{GbmLoss, GradientBoosting};
+pub use crate::boosters::binary::graph_separation_boosting::GraphSeparationBoosting;
+pub use crate::boosters::binary::logitboost::LogitBoost;
+pub use crate::boosters::binary::lpboost::LpBoost;
+pub use crate::boosters::binary::madaboost::MadaBoost;
+pub use crate::boosters::binary::mlpboost::MlpBoost;
+pub use crate::boosters::binary::robustboost::RobustBoost;
+pub use crate::boosters::binary::smoothboost::SmoothBoost;
+pub use crate::boosters::binary::softboost::SoftBoost;
+pub use crate::boosters::binary::sparsiboost::SparsiBoost;
+pub use crate::boosters::binary::subsample_majority::{LarsenRitzert, MajorityOfFive};
+pub use crate::boosters::binary::totalboost::TotalBoost;
 pub use crate::weak_learners::boosted::BoostedLearner;
 pub use crate::weak_learners::finite_class::FiniteClass;
 pub use crate::weak_learners::linear::{BoundedLinear, LinearOutput, LogisticRegression};

@@ -30,7 +30,7 @@
 //!         y.push(if a > 0.0 && b > 0.0 { 1.0 } else { -1.0 });
 //!     }
 //! }
-//! let sample = Sample::from_dense(&rows, Some(&y)).unwrap();
+//! let sample = Sample::from_dense(&rows, &y).unwrap();
 //!
 //! let f = AdaBoost::init(&sample).force_quit_at(30).run(&LogisticRegression::new());
 //! let correct = f
@@ -42,7 +42,7 @@
 //! // Better than predicting the majority label -1 (27 of 36).
 //! assert!(correct > 27, "{correct}");
 //! ```
-use crate::core::{Classifier, Feature, Sample, WeakLearner};
+use crate::core::{Classifier, Feature, Features, Sample, WeakLearner};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
@@ -65,11 +65,11 @@ pub enum LinearOutput {
 ///
 /// # Examples
 /// ```
-/// use miniboosts::{Classifier, Sample};
+/// use miniboosts::{Classifier, Features, Sample};
 /// use miniboosts::weak_learners::linear::{LinearClassifier, LinearOutput};
 ///
 /// let rows = vec![vec![1.0, 2.0], vec![-1.0, 0.0]];
-/// let sample = Sample::from_dense(&rows, None).unwrap();
+/// let sample = Features::from_dense(&rows).unwrap();
 /// let names = vec!["feature_0".to_string(), "feature_1".to_string()];
 /// // z = 0.5 x_0 - 0.25 x_1 + 0.1: 0.1 on row 0 and -0.4 on row 1.
 /// let h = LinearClassifier::new(names, vec![0.5, -0.25], 0.1, LinearOutput::Sign);
@@ -131,7 +131,7 @@ impl LinearClassifier {
     ///
     /// # Examples
     /// See [`LinearClassifier`].
-    pub fn score(&self, sample: &Sample, row: usize) -> f64 {
+    pub fn score(&self, sample: &Features, row: usize) -> f64 {
         self.score_from(|k| sample[&self.feature_names[k]][row])
     }
 
@@ -183,7 +183,7 @@ impl LinearClassifier {
 }
 
 impl Classifier for LinearClassifier {
-    fn confidence(&self, sample: &Sample, row: usize) -> f64 {
+    fn confidence(&self, sample: &Features, row: usize) -> f64 {
         self.link(self.score(sample, row))
     }
 
@@ -192,7 +192,7 @@ impl Classifier for LinearClassifier {
     /// row adds the same terms in the same order; a sparse feature adds its
     /// stored entries only. Leaving out the products with implicit zeros
     /// can at most turn a score `0.0` into `-0.0` or back.
-    fn confidence_all(&self, sample: &Sample) -> Vec<f64> {
+    fn confidence_all(&self, sample: &Features) -> Vec<f64> {
         let n_sample = sample.shape().0;
         if n_sample == 0 {
             return Vec::new();
@@ -287,7 +287,7 @@ fn check_inputs(sample: &Sample, dist: &[f64]) {
 /// use miniboosts::weak_learners::linear::BoundedLinear;
 ///
 /// let rows = vec![vec![3.0], vec![-1.0]];
-/// let sample = Sample::from_dense(&rows, Some(&[1.0, -1.0])).unwrap();
+/// let sample = Sample::from_dense(&rows, &[1.0, -1.0]).unwrap();
 /// let d = [0.5, 0.5];
 /// let h = BoundedLinear::new().produce(&sample, &d);
 /// // g = 0.5 (3, 1) - 0.5 (-1, 1) = (2, 0), S = √10: edge 2 / √10.
@@ -456,7 +456,7 @@ impl LogisticRegression {
     /// use miniboosts::weak_learners::linear::{LinearOutput, LogisticRegression};
     ///
     /// let rows = vec![vec![-1.0], vec![1.0]];
-    /// let sample = Sample::from_dense(&rows, Some(&[-1.0, 1.0])).unwrap();
+    /// let sample = Sample::from_dense(&rows, &[-1.0, 1.0]).unwrap();
     /// // Strong regularization keeps the weights small, so the tanh rule is
     /// // far from ±1.
     /// let h = LogisticRegression::new()
@@ -815,7 +815,7 @@ mod tests {
             vec![-2.0, -2.0],
             vec![0.5, 1.0],
         ];
-        Sample::from_dense(&rows, Some(&[1.0, 1.0, -1.0, -1.0, -1.0])).unwrap()
+        Sample::from_dense(&rows, &[1.0, 1.0, -1.0, -1.0, -1.0]).unwrap()
     }
 
     fn edge<H: Classifier>(sample: &Sample, dist: &[f64], h: &H) -> f64 {
@@ -856,7 +856,7 @@ mod tests {
     fn bounded_linear_returns_zero_when_every_edge_is_zero() {
         // Identical rows with opposite labels and equal weight: g = 0.
         let rows = vec![vec![1.0], vec![1.0]];
-        let sample = Sample::from_dense(&rows, Some(&[1.0, -1.0])).unwrap();
+        let sample = Sample::from_dense(&rows, &[1.0, -1.0]).unwrap();
         let h = BoundedLinear::new().produce(&sample, &[0.5, 0.5]);
         assert_eq!((h.weights(), h.bias()), (&[0.0][..], 0.0));
     }
@@ -905,9 +905,9 @@ mod tests {
         // rows with weights (2, 1, 1)/4 define the same objective.
         let rows = vec![vec![0.0], vec![1.0], vec![3.0]];
         let y = [-1.0, 1.0, -1.0];
-        let sample = Sample::from_dense(&rows, Some(&y)).unwrap();
+        let sample = Sample::from_dense(&rows, &y).unwrap();
         let rows_dup = vec![vec![0.0], vec![0.0], vec![1.0], vec![3.0]];
-        let sample_dup = Sample::from_dense(&rows_dup, Some(&[-1.0, -1.0, 1.0, -1.0])).unwrap();
+        let sample_dup = Sample::from_dense(&rows_dup, &[-1.0, -1.0, 1.0, -1.0]).unwrap();
         let learner = LogisticRegression::new().regularization(0.01);
         let h = learner.produce(&sample, &[0.5, 0.25, 0.25]);
         let h_dup = learner.produce(&sample_dup, &[0.25; 4]);
@@ -918,9 +918,9 @@ mod tests {
     #[test]
     fn zero_weight_examples_are_ignored() {
         let rows = vec![vec![-1.0], vec![1.0], vec![100.0]];
-        let sample = Sample::from_dense(&rows, Some(&[-1.0, 1.0, -1.0])).unwrap();
+        let sample = Sample::from_dense(&rows, &[-1.0, 1.0, -1.0]).unwrap();
         let rows_short = vec![vec![-1.0], vec![1.0]];
-        let short = Sample::from_dense(&rows_short, Some(&[-1.0, 1.0])).unwrap();
+        let short = Sample::from_dense(&rows_short, &[-1.0, 1.0]).unwrap();
         let learner = LogisticRegression::new();
         let h = learner.produce(&sample, &[0.5, 0.5, 0.0]);
         let g = learner.produce(&short, &[0.5, 0.5]);

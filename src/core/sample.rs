@@ -1,5 +1,5 @@
-//! Training and test data: [`Sample`], its columns ([`Feature`]), and a file
-//! reader ([`SampleReader`]).
+//! Training and test data: [`Features`], [`Sample`] (features with a typed
+//! target), their columns ([`Feature`]), and a file reader ([`SampleReader`]).
 //!
 //! Data are stored column-wise. Each column is a [`Feature`], either dense
 //! (one value per example) or sparse (nonzero entries only). Supported input
@@ -12,4 +12,4 @@ pub mod sample_struct;
 
 pub use feature::Feature;
 pub use reader::SampleReader;
-pub use sample_struct::Sample;
+pub use sample_struct::{Features, Sample};

@@ -14,12 +14,13 @@ fn learns_separable_sample() {
 
 #[test]
 fn conflicting_labels_stop_with_a_finite_model() {
-    use miniboosts::{Booster, Classifier, Sample};
+    use miniboosts::{Booster, Classifier, Features};
     use std::io::{BufReader, Cursor};
     // Identical features with opposite labels cannot be separated.
-    let sample = Sample::from_reader(BufReader::new(Cursor::new("x,class\n0,-1\n0,1\n")), true)
+    let sample = Features::from_reader(BufReader::new(Cursor::new("x,class\n0,-1\n0,1\n")), true)
         .unwrap()
-        .set_target("class");
+        .set_target("class")
+        .unwrap();
     let learner = DecisionTreeBuilder::new(&sample).max_depth(1).build();
     let mut booster = TotalBoost::init(&sample).tolerance(0.01);
     booster.preprocess();

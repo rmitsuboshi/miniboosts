@@ -1,7 +1,7 @@
 //! Combined hypotheses returned by the boosters.
 //!
 //! - [`WeightedMajority`]: an owned weighted vote `Σ_t w_t h_t(x)`, returned
-//!   by every booster except [`GraphSeparationBoosting`](crate::boosters::graph_separation_boosting::GraphSeparationBoosting).
+//!   by every booster except [`GraphSeparationBoosting`](crate::boosters::binary::graph_separation_boosting::GraphSeparationBoosting).
 //! - [`RefWeightedMajority`]: the same weighted vote over borrowed slices.
 //! - [`AdditiveModel`]: an additive model `c_0 + Σ_t c_t f_t(x)` of real-valued
 //!   hypotheses, returned by [`GradientBoosting`](crate::GradientBoosting)
@@ -9,7 +9,7 @@
 //! - [`MajorityVote`]: an unweighted vote of predicted labels, returned by
 //!   [`BoostByMajority`](crate::BoostByMajority).
 //! - [`NaiveAggregation`]: the lookup rule returned by
-//!   [`GraphSeparationBoosting`](crate::boosters::graph_separation_boosting::GraphSeparationBoosting).
+//!   [`GraphSeparationBoosting`](crate::boosters::binary::graph_separation_boosting::GraphSeparationBoosting).
 
 pub mod additive_model;
 pub mod majority_vote;

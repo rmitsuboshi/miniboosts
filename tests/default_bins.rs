@@ -20,7 +20,7 @@ fn values() -> (Vec<f64>, Vec<f64>) {
 
 fn sample(x: &[f64], y: &[f64]) -> Sample {
     let rows: Vec<Vec<f64>> = x.iter().map(|&v| vec![v]).collect();
-    Sample::from_dense(&rows, Some(y)).unwrap()
+    Sample::from_dense(&rows, y).unwrap()
 }
 
 #[test]

@@ -1,12 +1,24 @@
 //! The [`WeakLearner`] trait: the weak learner's side of the boosting protocol.
 use crate::core::Sample;
+use crate::core::label::Binary;
+use crate::core::problem::{Problem, Weighted};
 
 /// The weak learner's side of the boosting protocol.
 ///
-/// Given the training sample and a distribution over its examples chosen by a
-/// [`crate::Booster`], a weak learner returns a hypothesis of type
-/// [`WeakLearner::Hypothesis`]. For classification this is a type implementing
-/// [`crate::Classifier`] whose confidence values lie in `[-1, 1]`.
+/// Given a sample and the feedback of a problem `P` posed by a
+/// [`crate::Booster`] (for the default problem
+/// [`Weighted<Binary>`](crate::Weighted), a `±1`-labeled sample and a
+/// distribution over its examples), a weak learner returns a hypothesis of
+/// type [`WeakLearner::Hypothesis`]. For classification this is a type
+/// implementing [`crate::Classifier`] whose confidence values lie in
+/// `[-1, 1]`.
+///
+/// A weak learner implements `WeakLearner<P>` for each problem it solves:
+/// [`crate::DecisionTree`] implements `WeakLearner<Weighted<Binary>>`
+/// (written `WeakLearner`), [`crate::RegressionTree`]
+/// `WeakLearner<Weighted<Real>>`. A booster accepts a weak learner only for
+/// the problem it poses ([`crate::Booster::Problem`]), which the compiler
+/// checks.
 ///
 /// Boosting guarantees are typically stated under a *weak-learning
 /// assumption*, e.g., that the returned hypothesis has edge
@@ -14,12 +26,15 @@ use crate::core::Sample;
 /// requests. Nothing in this trait enforces or checks that assumption; for
 /// example, a depth-limited [`crate::DecisionTree`] need not satisfy it.
 ///
-/// # Required methods
-/// - [`WeakLearner::produce`]
+/// # Writing a weak learner
+/// Implement exactly these items, for the problem `P` it solves (omitted for
+/// the default `Weighted<Binary>`):
+/// - [`WeakLearner::Hypothesis`];
+/// - [`WeakLearner::produce`].
 ///
-/// # Provided methods
-/// - [`WeakLearner::name`] (returns `"Not specified"` by default)
-/// - [`WeakLearner::info`] (returns `None` by default)
+/// Provided, and overridden only if wanted: [`WeakLearner::name`] (the type
+/// name by default) and [`WeakLearner::info`] (`None` by default), shown by
+/// [`Logger`](crate::Logger).
 ///
 /// # Examples
 /// A custom weak learner: decision stumps `h(x) = s * sign(x_f - t)` that
@@ -39,7 +54,7 @@ use crate::core::Sample;
 /// }
 ///
 /// impl Classifier for Stump {
-///     fn confidence(&self, sample: &Sample, row: usize) -> f64 {
+///     fn confidence(&self, sample: &Features, row: usize) -> f64 {
 ///         let x = sample[&self.feature][row];
 ///         if x >= self.threshold { self.sign } else { -self.sign }
 ///     }
@@ -80,9 +95,10 @@ use crate::core::Sample;
 /// }
 ///
 /// let csv = b"x,y,class\n-2,0,-1\n-1,1,-1\n-1,-1,-1\n1,0,1\n2,1,1\n1,-1,1\n";
-/// let sample = Sample::from_reader(BufReader::new(&csv[..]), true)
+/// let sample: Sample = Features::from_reader(BufReader::new(&csv[..]), true)
 ///     .unwrap()
-///     .set_target("class");
+///     .set_target("class")
+///     .unwrap();
 ///
 /// // Called directly with a distribution ...
 /// let n_sample = sample.shape().0;
@@ -93,17 +109,18 @@ use crate::core::Sample;
 /// // Tolerance: the edge sums six terms of 1/6, so it is 1 up to rounding.
 /// assert!((helpers::edge(&sample, &uniform, &h) - 1.0).abs() < 1e-12);
 ///
-/// // ... or plugged into any booster.
+/// // ... or plugged into any booster posing `Weighted<Binary>`.
 /// let f = AdaBoost::init(&sample).run(&StumpLearner);
 /// assert_eq!(f.predict_all(&sample), vec![-1, -1, -1, 1, 1, 1]);
 /// ```
-pub trait WeakLearner {
+pub trait WeakLearner<P: Problem = Weighted<Binary>> {
     /// The hypothesis type returned by [`WeakLearner::produce`].
     type Hypothesis;
 
     /// Returns the name of the weak learning algorithm, used in logs.
+    /// Defaults to the type name.
     fn name(&self) -> &str {
-        "Not specified"
+        std::any::type_name::<Self>()
     }
 
     /// Returns human-readable `(label, value)` pairs describing the weak
@@ -112,15 +129,17 @@ pub trait WeakLearner {
         None
     }
 
-    /// Returns a hypothesis trained on `sample` weighted by `dist`.
+    /// Returns a hypothesis trained on `sample` with the feedback `feedback`
+    /// of the problem `P`.
     ///
-    /// `dist[i]` is the weight of the `i`-th example of `sample`;
-    /// boosters pass a probability vector (nonnegative entries summing to
-    /// one) whose length equals the number of examples. For classification,
-    /// the hypothesis should achieve a large weighted edge
-    /// `Σ_i dist[i] y_i h(x_i)` (equivalently, small weighted error).
+    /// For [`Weighted`] problems, `feedback[i]` is the weight of the `i`-th
+    /// example of `sample`; binary boosters pass a probability vector
+    /// (nonnegative entries summing to one) whose length equals the number of
+    /// examples. For binary classification, the hypothesis should achieve a
+    /// large weighted edge `Σ_i dist[i] y_i h(x_i)` (equivalently, small
+    /// weighted error); for real targets, a small weighted squared error.
     /// Implementations may panic on malformed input; see each implementation.
-    fn produce(&self, sample: &Sample, dist: &[f64]) -> Self::Hypothesis;
+    fn produce(&self, sample: &Sample<P::Label>, feedback: &P::Feedback) -> Self::Hypothesis;
 }
 
 /// A borrowed weak learner whose concrete type is erased; only its
@@ -138,7 +157,7 @@ pub trait WeakLearner {
 /// use miniboosts::{DynWeakLearner, Sample, prelude::*};
 ///
 /// let rows = vec![vec![0.0], vec![1.0], vec![2.0], vec![3.0]];
-/// let sample = Sample::from_dense(&rows, Some(&[-1.0, -1.0, 1.0, 1.0])).unwrap();
+/// let sample = Sample::from_dense(&rows, &[-1.0, -1.0, 1.0, 1.0]).unwrap();
 /// let stump = DecisionTreeBuilder::new(&sample).max_depth(1).build();
 ///
 /// let erased = DynWeakLearner::new(&stump);
@@ -146,9 +165,11 @@ pub trait WeakLearner {
 /// let f = AdaBoost::init(&sample).run(&erased);
 /// assert_eq!(f.predict_all(&sample), vec![-1, -1, 1, 1]);
 /// ```
-pub struct DynWeakLearner<'a, H>(&'a dyn WeakLearner<Hypothesis = H>);
+pub struct DynWeakLearner<'a, H, P: Problem = Weighted<Binary>>(
+    &'a dyn WeakLearner<P, Hypothesis = H>,
+);
 
-impl<'a, H> DynWeakLearner<'a, H> {
+impl<'a, H, P: Problem> DynWeakLearner<'a, H, P> {
     /// Wraps a reference to `weak_learner`.
     ///
     /// Time complexity: `O(1)`.
@@ -157,14 +178,14 @@ impl<'a, H> DynWeakLearner<'a, H> {
     /// See [`DynWeakLearner`].
     pub fn new<W>(weak_learner: &'a W) -> Self
     where
-        W: WeakLearner<Hypothesis = H>,
+        W: WeakLearner<P, Hypothesis = H>,
     {
         Self(weak_learner)
     }
 }
 
 /// Shows the name of the wrapped weak learner.
-impl<H> std::fmt::Debug for DynWeakLearner<'_, H> {
+impl<H, P: Problem> std::fmt::Debug for DynWeakLearner<'_, H, P> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_tuple("DynWeakLearner")
             .field(&self.0.name())
@@ -172,7 +193,7 @@ impl<H> std::fmt::Debug for DynWeakLearner<'_, H> {
     }
 }
 
-impl<H> WeakLearner for DynWeakLearner<'_, H> {
+impl<H, P: Problem> WeakLearner<P> for DynWeakLearner<'_, H, P> {
     type Hypothesis = H;
 
     fn name(&self) -> &str {
@@ -183,7 +204,7 @@ impl<H> WeakLearner for DynWeakLearner<'_, H> {
         self.0.info()
     }
 
-    fn produce(&self, sample: &Sample, dist: &[f64]) -> H {
-        self.0.produce(sample, dist)
+    fn produce(&self, sample: &Sample<P::Label>, feedback: &P::Feedback) -> H {
+        self.0.produce(sample, feedback)
     }
 }

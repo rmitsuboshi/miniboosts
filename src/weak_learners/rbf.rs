@@ -23,9 +23,9 @@
 //! let csv = b"x,y,class\n\
 //!     -2,1,-1\n-1,-2,-1\n1,-3,-1\n-3,2,-1\n0,-1,-1\n-2,-1,-1\n\
 //!     2,1,1\n1,2,1\n-1,3,1\n3,-1,1\n0,2,1\n2,2,1\n";
-//! let sample = Sample::from_reader(BufReader::new(&csv[..]), true)
+//! let sample = Features::from_reader(BufReader::new(&csv[..]), true)
 //!     .unwrap()
-//!     .set_target("class");
+//!     .set_target("class").unwrap();
 //!
 //! // One bump per training example (24 members with negations).
 //! let learner = RbfClassBuilder::new(&sample).bandwidth(1.5).build();
@@ -33,7 +33,7 @@
 //! assert_eq!(f.predict_all(&sample), sample.target().iter().map(|&y| y as i64).collect::<Vec<_>>());
 //! ```
 use crate::core::sample::feature::{separable_sum_at, separable_sums};
-use crate::core::{Classifier, Sample};
+use crate::core::{Classifier, Features, Sample};
 use crate::weak_learners::finite_class::FiniteClass;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -48,11 +48,11 @@ use std::sync::Arc;
 /// # Examples
 /// ```
 /// use std::io::BufReader;
-/// use miniboosts::{Classifier, Sample};
+/// use miniboosts::{Classifier, Features, Sample};
 /// use miniboosts::weak_learners::rbf::RbfHypothesis;
 ///
 /// let csv = b"x,y\n0,0\n1,1\n";
-/// let sample = Sample::from_reader(BufReader::new(&csv[..]), true).unwrap();
+/// let sample = Features::from_reader(BufReader::new(&csv[..]), true).unwrap();
 /// let h = RbfHypothesis::new(vec!["x".into(), "y".into()], vec![0.0, 0.0], 1.0);
 /// // exp(0) = 1 at the center; exp(-2 / 2) = e^-1 at distance √2.
 /// assert_eq!(h.confidence(&sample, 0), 1.0);
@@ -124,7 +124,7 @@ impl Classifier for RbfHypothesis {
     ///
     /// # Panics
     /// Panics if `sample` lacks one of the center's features.
-    fn confidence(&self, sample: &Sample, row: usize) -> f64 {
+    fn confidence(&self, sample: &Features, row: usize) -> f64 {
         let columns = sample.columns(&self.feature_names);
         if columns.iter().any(|feature| feature.is_sparse()) {
             let squared = separable_sum_at(&columns, row, |k, x| (x - self.center[k]).powi(2));
@@ -142,7 +142,7 @@ impl Classifier for RbfHypothesis {
     /// The difference cancels where both `x_k` and `x_{c,k}` are nonzero, so
     /// the squared distance has an absolute error of order `ε ‖x_c‖²`
     /// (`ε = 2⁻⁵³`) and is clamped at 0 to keep the confidence at most 1.
-    fn confidence_all(&self, sample: &Sample) -> Vec<f64> {
+    fn confidence_all(&self, sample: &Features) -> Vec<f64> {
         let n_sample = sample.shape().0;
         if n_sample == 0 {
             return Vec::new();
@@ -250,11 +250,11 @@ impl<'a> RbfClassBuilder<'a> {
     /// # Examples
     /// ```
     /// # use std::io::BufReader;
-    /// # use miniboosts::Sample;
+    /// # use miniboosts::{Features, Sample};
     /// # let csv = b"x,y,class\n-2,0,-1\n-1,1,-1\n-1,-1,-1\n1,0,1\n2,1,1\n1,-1,1\n";
-    /// # let sample = Sample::from_reader(BufReader::new(&csv[..]), true)
+    /// # let sample = Features::from_reader(BufReader::new(&csv[..]), true)
     /// #     .unwrap()
-    /// #     .set_target("class");
+    /// #     .set_target("class").unwrap();
     /// use miniboosts::weak_learners::rbf::RbfClassBuilder;
     ///
     /// let learner = RbfClassBuilder::new(&sample)
@@ -313,9 +313,10 @@ mod tests {
 
     fn line_sample() -> Sample {
         let csv = b"x,class\n-3,-1\n-2,-1\n2,1\n3,1\n";
-        Sample::from_reader(BufReader::new(&csv[..]), true)
+        Features::from_reader(BufReader::new(&csv[..]), true)
             .unwrap()
             .set_target("class")
+            .unwrap()
     }
 
     #[test]
@@ -347,7 +348,7 @@ mod tests {
         let sample = line_sample();
         let h = RbfHypothesis::new(vec!["x".into()], vec![2.0], 1.0);
         let csv = b"class,x\n1,2\n";
-        let reordered = Sample::from_reader(BufReader::new(&csv[..]), true).unwrap();
+        let reordered = Features::from_reader(BufReader::new(&csv[..]), true).unwrap();
         assert_eq!(h.confidence(&reordered, 0), 1.0);
         assert_eq!(h.confidence(&sample, 2), 1.0);
     }

@@ -94,8 +94,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         .has_header(true)
         .target_feature("class")
         .read()?;
-    train.is_valid_binary_instance();
-    test.is_valid_binary_instance();
+    train.assert_both_classes();
+    test.assert_both_classes();
     if !train
         .features()
         .iter()

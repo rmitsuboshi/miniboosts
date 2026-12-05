@@ -1,4 +1,4 @@
-use crate::core::Sample;
+use crate::core::{Binary, Label, Sample};
 use crate::logging::Logger;
 
 const DEFAULT_ROUND: usize = 100;
@@ -11,11 +11,15 @@ const DEFAULT_TIMELIMIT_MILLIS: u128 = u128::MAX;
 /// - booster (`B`), which must implement
 ///   [`CurrentHypothesis`](crate::CurrentHypothesis) for [`Logger::run`],
 /// - weak learner (`W`),
-/// - objective function (`F`, a [`LoggingObjective`](crate::LoggingObjective)),
-/// - loss function (`G`, a closure `Fn(&Sample, &S) -> f64` where `S` is the
-///   booster's current-hypothesis type),
+/// - objective function (`F`, a [`LoggingObjective<L, S>`](crate::LoggingObjective)),
+/// - loss function (`G`, a closure `Fn(&Sample<L>, &S) -> f64`),
 /// - training sample, and
-/// - test sample (used for reporting only).
+/// - test sample (used for reporting only),
+///
+/// where `S` is the booster's current-hypothesis type and `L` the label type
+/// of both samples ([`Binary`] by default). Nothing requires `S` to be a
+/// [`Classifier`](crate::Classifier): a regressor can be logged with an
+/// objective and a loss written for it.
 ///
 /// Optional settings:
 ///
@@ -40,7 +44,7 @@ const DEFAULT_TIMELIMIT_MILLIS: u128 = u128::MAX;
 /// #     0.5,-2.0,-1\n1.0,-1.8,-1\n-1.8,1.2,-1\n0.2,-0.9,-1\n\
 /// #     2.0,-0.5,1\n1.5,1.0,1\n1.0,-0.2,1\n0.5,1.5,1\n\
 /// #     -0.5,2.0,1\n-1.0,1.8,1\n1.8,0.4,1\n0.3,0.9,1\n";
-/// # let sample = Sample::from_reader(BufReader::new(&csv[..]), true)?.set_target("class");
+/// # let sample = Features::from_reader(BufReader::new(&csv[..]), true)?.set_target("class").unwrap();
 /// # let n = sample.shape().0;
 /// # let ix: Vec<usize> = (0..n).filter(|i| i % 4 != 0).chain((0..n).filter(|i| i % 4 == 0)).collect();
 /// # let (train, test) = sample.split(&ix, n - n / 4, n);
@@ -79,20 +83,20 @@ const DEFAULT_TIMELIMIT_MILLIS: u128 = u128::MAX;
 /// assert_eq!(classifier.predict_all(&test).len(), test.shape().0);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
-pub struct LoggerBuilder<'a, B, W, F, G> {
+pub struct LoggerBuilder<'a, B, W, F, G, L: Label = Binary> {
     booster: Option<B>,
     weak_learner: Option<W>,
     objective_func: Option<F>,
     loss_func: Option<G>,
-    train: Option<&'a Sample>,
-    test: Option<&'a Sample>,
+    train: Option<&'a Sample<L>>,
+    test: Option<&'a Sample<L>>,
     time_limit: u128,
     round: usize,
 }
 
 /// The objective and loss functions are usually closures, which have no
 /// `Debug` output, so they are omitted.
-impl<B, W, F, G> std::fmt::Debug for LoggerBuilder<'_, B, W, F, G>
+impl<B, W, F, G, L: Label> std::fmt::Debug for LoggerBuilder<'_, B, W, F, G, L>
 where
     B: std::fmt::Debug,
     W: std::fmt::Debug,
@@ -109,14 +113,14 @@ where
     }
 }
 
-impl<B, W, F, G> Default for LoggerBuilder<'_, B, W, F, G> {
+impl<B, W, F, G, L: Label> Default for LoggerBuilder<'_, B, W, F, G, L> {
     /// Same as [`LoggerBuilder::new`].
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl<'a, B, W, F, G> LoggerBuilder<'a, B, W, F, G> {
+impl<'a, B, W, F, G, L: Label> LoggerBuilder<'a, B, W, F, G, L> {
     /// Creates a builder with no components, no time limit, and a print
     /// interval of `100`.
     /// # Examples
@@ -130,7 +134,7 @@ impl<'a, B, W, F, G> LoggerBuilder<'a, B, W, F, G> {
     /// #     0.5,-2.0,-1\n1.0,-1.8,-1\n-1.8,1.2,-1\n0.2,-0.9,-1\n\
     /// #     2.0,-0.5,1\n1.5,1.0,1\n1.0,-0.2,1\n0.5,1.5,1\n\
     /// #     -0.5,2.0,1\n-1.0,1.8,1\n1.8,0.4,1\n0.3,0.9,1\n";
-    /// # let sample = Sample::from_reader(BufReader::new(&csv[..]), true)?.set_target("class");
+    /// # let sample = Features::from_reader(BufReader::new(&csv[..]), true)?.set_target("class").unwrap();
     /// # let n = sample.shape().0;
     /// # let ix: Vec<usize> = (0..n).filter(|i| i % 4 != 0).chain((0..n).filter(|i| i % 4 == 0)).collect();
     /// # let (train, test) = sample.split(&ix, n - n / 4, n);
@@ -182,7 +186,7 @@ impl<'a, B, W, F, G> LoggerBuilder<'a, B, W, F, G> {
     /// #     0.5,-2.0,-1\n1.0,-1.8,-1\n-1.8,1.2,-1\n0.2,-0.9,-1\n\
     /// #     2.0,-0.5,1\n1.5,1.0,1\n1.0,-0.2,1\n0.5,1.5,1\n\
     /// #     -0.5,2.0,1\n-1.0,1.8,1\n1.8,0.4,1\n0.3,0.9,1\n";
-    /// # let sample = Sample::from_reader(BufReader::new(&csv[..]), true)?.set_target("class");
+    /// # let sample = Features::from_reader(BufReader::new(&csv[..]), true)?.set_target("class").unwrap();
     /// # let n = sample.shape().0;
     /// # let ix: Vec<usize> = (0..n).filter(|i| i % 4 != 0).chain((0..n).filter(|i| i % 4 == 0)).collect();
     /// # let (train, test) = sample.split(&ix, n - n / 4, n);
@@ -230,7 +234,7 @@ impl<'a, B, W, F, G> LoggerBuilder<'a, B, W, F, G> {
     /// #     0.5,-2.0,-1\n1.0,-1.8,-1\n-1.8,1.2,-1\n0.2,-0.9,-1\n\
     /// #     2.0,-0.5,1\n1.5,1.0,1\n1.0,-0.2,1\n0.5,1.5,1\n\
     /// #     -0.5,2.0,1\n-1.0,1.8,1\n1.8,0.4,1\n0.3,0.9,1\n";
-    /// # let sample = Sample::from_reader(BufReader::new(&csv[..]), true)?.set_target("class");
+    /// # let sample = Features::from_reader(BufReader::new(&csv[..]), true)?.set_target("class").unwrap();
     /// # let n = sample.shape().0;
     /// # let ix: Vec<usize> = (0..n).filter(|i| i % 4 != 0).chain((0..n).filter(|i| i % 4 == 0)).collect();
     /// # let (train, test) = sample.split(&ix, n - n / 4, n);
@@ -280,7 +284,7 @@ impl<'a, B, W, F, G> LoggerBuilder<'a, B, W, F, G> {
     /// #     0.5,-2.0,-1\n1.0,-1.8,-1\n-1.8,1.2,-1\n0.2,-0.9,-1\n\
     /// #     2.0,-0.5,1\n1.5,1.0,1\n1.0,-0.2,1\n0.5,1.5,1\n\
     /// #     -0.5,2.0,1\n-1.0,1.8,1\n1.8,0.4,1\n0.3,0.9,1\n";
-    /// # let sample = Sample::from_reader(BufReader::new(&csv[..]), true)?.set_target("class");
+    /// # let sample = Features::from_reader(BufReader::new(&csv[..]), true)?.set_target("class").unwrap();
     /// # let n = sample.shape().0;
     /// # let ix: Vec<usize> = (0..n).filter(|i| i % 4 != 0).chain((0..n).filter(|i| i % 4 == 0)).collect();
     /// # let (train, test) = sample.split(&ix, n - n / 4, n);
@@ -332,7 +336,7 @@ impl<'a, B, W, F, G> LoggerBuilder<'a, B, W, F, G> {
     /// #     0.5,-2.0,-1\n1.0,-1.8,-1\n-1.8,1.2,-1\n0.2,-0.9,-1\n\
     /// #     2.0,-0.5,1\n1.5,1.0,1\n1.0,-0.2,1\n0.5,1.5,1\n\
     /// #     -0.5,2.0,1\n-1.0,1.8,1\n1.8,0.4,1\n0.3,0.9,1\n";
-    /// # let sample = Sample::from_reader(BufReader::new(&csv[..]), true)?.set_target("class");
+    /// # let sample = Features::from_reader(BufReader::new(&csv[..]), true)?.set_target("class").unwrap();
     /// # let n = sample.shape().0;
     /// # let ix: Vec<usize> = (0..n).filter(|i| i % 4 != 0).chain((0..n).filter(|i| i % 4 == 0)).collect();
     /// # let (train, test) = sample.split(&ix, n - n / 4, n);
@@ -392,7 +396,7 @@ impl<'a, B, W, F, G> LoggerBuilder<'a, B, W, F, G> {
     /// #     0.5,-2.0,-1\n1.0,-1.8,-1\n-1.8,1.2,-1\n0.2,-0.9,-1\n\
     /// #     2.0,-0.5,1\n1.5,1.0,1\n1.0,-0.2,1\n0.5,1.5,1\n\
     /// #     -0.5,2.0,1\n-1.0,1.8,1\n1.8,0.4,1\n0.3,0.9,1\n";
-    /// # let sample = Sample::from_reader(BufReader::new(&csv[..]), true)?.set_target("class");
+    /// # let sample = Features::from_reader(BufReader::new(&csv[..]), true)?.set_target("class").unwrap();
     /// # let n = sample.shape().0;
     /// # let ix: Vec<usize> = (0..n).filter(|i| i % 4 != 0).chain((0..n).filter(|i| i % 4 == 0)).collect();
     /// # let (train, test) = sample.split(&ix, n - n / 4, n);
@@ -420,7 +424,7 @@ impl<'a, B, W, F, G> LoggerBuilder<'a, B, W, F, G> {
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[must_use]
-    pub fn train_sample(mut self, train: &'a Sample) -> Self {
+    pub fn train_sample(mut self, train: &'a Sample<L>) -> Self {
         self.train = Some(train);
         self
     }
@@ -437,7 +441,7 @@ impl<'a, B, W, F, G> LoggerBuilder<'a, B, W, F, G> {
     /// #     0.5,-2.0,-1\n1.0,-1.8,-1\n-1.8,1.2,-1\n0.2,-0.9,-1\n\
     /// #     2.0,-0.5,1\n1.5,1.0,1\n1.0,-0.2,1\n0.5,1.5,1\n\
     /// #     -0.5,2.0,1\n-1.0,1.8,1\n1.8,0.4,1\n0.3,0.9,1\n";
-    /// # let sample = Sample::from_reader(BufReader::new(&csv[..]), true)?.set_target("class");
+    /// # let sample = Features::from_reader(BufReader::new(&csv[..]), true)?.set_target("class").unwrap();
     /// # let n = sample.shape().0;
     /// # let ix: Vec<usize> = (0..n).filter(|i| i % 4 != 0).chain((0..n).filter(|i| i % 4 == 0)).collect();
     /// # let (train, test) = sample.split(&ix, n - n / 4, n);
@@ -469,7 +473,7 @@ impl<'a, B, W, F, G> LoggerBuilder<'a, B, W, F, G> {
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[must_use]
-    pub fn test_sample(mut self, test: &'a Sample) -> Self {
+    pub fn test_sample(mut self, test: &'a Sample<L>) -> Self {
         self.test = Some(test);
         self
     }
@@ -487,7 +491,7 @@ impl<'a, B, W, F, G> LoggerBuilder<'a, B, W, F, G> {
     /// #     0.5,-2.0,-1\n1.0,-1.8,-1\n-1.8,1.2,-1\n0.2,-0.9,-1\n\
     /// #     2.0,-0.5,1\n1.5,1.0,1\n1.0,-0.2,1\n0.5,1.5,1\n\
     /// #     -0.5,2.0,1\n-1.0,1.8,1\n1.8,0.4,1\n0.3,0.9,1\n";
-    /// # let sample = Sample::from_reader(BufReader::new(&csv[..]), true)?.set_target("class");
+    /// # let sample = Features::from_reader(BufReader::new(&csv[..]), true)?.set_target("class").unwrap();
     /// # let n = sample.shape().0;
     /// # let ix: Vec<usize> = (0..n).filter(|i| i % 4 != 0).chain((0..n).filter(|i| i % 4 == 0)).collect();
     /// # let (train, test) = sample.split(&ix, n - n / 4, n);
@@ -536,7 +540,7 @@ impl<'a, B, W, F, G> LoggerBuilder<'a, B, W, F, G> {
     /// #     0.5,-2.0,-1\n1.0,-1.8,-1\n-1.8,1.2,-1\n0.2,-0.9,-1\n\
     /// #     2.0,-0.5,1\n1.5,1.0,1\n1.0,-0.2,1\n0.5,1.5,1\n\
     /// #     -0.5,2.0,1\n-1.0,1.8,1\n1.8,0.4,1\n0.3,0.9,1\n";
-    /// # let sample = Sample::from_reader(BufReader::new(&csv[..]), true)?.set_target("class");
+    /// # let sample = Features::from_reader(BufReader::new(&csv[..]), true)?.set_target("class").unwrap();
     /// # let n = sample.shape().0;
     /// # let ix: Vec<usize> = (0..n).filter(|i| i % 4 != 0).chain((0..n).filter(|i| i % 4 == 0)).collect();
     /// # let (train, test) = sample.split(&ix, n - n / 4, n);
@@ -584,7 +588,7 @@ impl<'a, B, W, F, G> LoggerBuilder<'a, B, W, F, G> {
     /// #     0.5,-2.0,-1\n1.0,-1.8,-1\n-1.8,1.2,-1\n0.2,-0.9,-1\n\
     /// #     2.0,-0.5,1\n1.5,1.0,1\n1.0,-0.2,1\n0.5,1.5,1\n\
     /// #     -0.5,2.0,1\n-1.0,1.8,1\n1.8,0.4,1\n0.3,0.9,1\n";
-    /// # let sample = Sample::from_reader(BufReader::new(&csv[..]), true)?.set_target("class");
+    /// # let sample = Features::from_reader(BufReader::new(&csv[..]), true)?.set_target("class").unwrap();
     /// # let n = sample.shape().0;
     /// # let ix: Vec<usize> = (0..n).filter(|i| i % 4 != 0).chain((0..n).filter(|i| i % 4 == 0)).collect();
     /// # let (train, test) = sample.split(&ix, n - n / 4, n);
@@ -640,7 +644,7 @@ impl<'a, B, W, F, G> LoggerBuilder<'a, B, W, F, G> {
     /// #     0.5,-2.0,-1\n1.0,-1.8,-1\n-1.8,1.2,-1\n0.2,-0.9,-1\n\
     /// #     2.0,-0.5,1\n1.5,1.0,1\n1.0,-0.2,1\n0.5,1.5,1\n\
     /// #     -0.5,2.0,1\n-1.0,1.8,1\n1.8,0.4,1\n0.3,0.9,1\n";
-    /// # let sample = Sample::from_reader(BufReader::new(&csv[..]), true)?.set_target("class");
+    /// # let sample = Features::from_reader(BufReader::new(&csv[..]), true)?.set_target("class").unwrap();
     /// # let n = sample.shape().0;
     /// # let ix: Vec<usize> = (0..n).filter(|i| i % 4 != 0).chain((0..n).filter(|i| i % 4 == 0)).collect();
     /// # let (train, test) = sample.split(&ix, n - n / 4, n);
@@ -690,7 +694,7 @@ impl<'a, B, W, F, G> LoggerBuilder<'a, B, W, F, G> {
     /// #     0.5,-2.0,-1\n1.0,-1.8,-1\n-1.8,1.2,-1\n0.2,-0.9,-1\n\
     /// #     2.0,-0.5,1\n1.5,1.0,1\n1.0,-0.2,1\n0.5,1.5,1\n\
     /// #     -0.5,2.0,1\n-1.0,1.8,1\n1.8,0.4,1\n0.3,0.9,1\n";
-    /// # let sample = Sample::from_reader(BufReader::new(&csv[..]), true)?.set_target("class");
+    /// # let sample = Features::from_reader(BufReader::new(&csv[..]), true)?.set_target("class").unwrap();
     /// # let n = sample.shape().0;
     /// # let ix: Vec<usize> = (0..n).filter(|i| i % 4 != 0).chain((0..n).filter(|i| i % 4 == 0)).collect();
     /// # let (train, test) = sample.split(&ix, n - n / 4, n);
@@ -718,7 +722,7 @@ impl<'a, B, W, F, G> LoggerBuilder<'a, B, W, F, G> {
     /// assert_eq!(log.lines().count(), 2); // header + the single allowed step
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
-    pub fn build(self) -> Logger<'a, B, W, F, G> {
+    pub fn build(self) -> Logger<'a, B, W, F, G, L> {
         let booster = self.booster.expect("Boosting algorithm is not specified");
         let weak_learner = self.weak_learner.expect("Weak learner is not specified");
         let objective_func = self

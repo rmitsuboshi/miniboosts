@@ -49,7 +49,7 @@
 //! // ⌊2 ln 4 / 0.1²⌋ = 277 rounds, so 200 rounds carry no guarantee.
 //! println!("gap {}", rho_star - rho);
 //! ```
-use crate::core::{Classifier, Sample, WeakLearner};
+use crate::core::{Classifier, Features, Sample, WeakLearner};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -109,9 +109,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 /// use miniboosts::weak_learners::finite_class::FiniteClass;
 ///
 /// # let csv = b"x,y,class\n-2,0,-1\n-1,1,-1\n-1,-1,-1\n1,0,1\n2,1,1\n1,-1,1\n";
-/// # let sample = Sample::from_reader(BufReader::new(&csv[..]), true)
+/// # let sample = Features::from_reader(BufReader::new(&csv[..]), true)
 /// #     .unwrap()
-/// #     .set_target("class");
+/// #     .set_target("class").unwrap();
 /// let tree = DecisionTreeBuilder::new(&sample).max_depth(1).build();
 /// let on_x = tree.produce(&sample, &[1.0 / 6.0; 6]);
 /// let skewed = [0.0, 0.5, 0.0, 0.0, 0.5, 0.0];
@@ -476,11 +476,11 @@ pub struct ClassMember<H> {
 }
 
 impl<H: Classifier> Classifier for ClassMember<H> {
-    fn confidence(&self, sample: &Sample, row: usize) -> f64 {
+    fn confidence(&self, sample: &Features, row: usize) -> f64 {
         self.sign * self.hypothesis.confidence(sample, row)
     }
 
-    fn confidence_all(&self, sample: &Sample) -> Vec<f64> {
+    fn confidence_all(&self, sample: &Features) -> Vec<f64> {
         let mut confidences = self.hypothesis.confidence_all(sample);
         for c in &mut confidences {
             *c *= self.sign;
@@ -529,7 +529,7 @@ fn check_gamma(gamma: f64) {
 impl Classifier for TableHypothesis {
     /// # Panics
     /// Panics if `row` is out of the table's range.
-    fn confidence(&self, _: &Sample, row: usize) -> f64 {
+    fn confidence(&self, _: &Features, row: usize) -> f64 {
         self.confidences[row]
     }
 }

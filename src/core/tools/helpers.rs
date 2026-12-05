@@ -27,21 +27,21 @@ use crate::core::{Classifier, Sample};
 /// # Examples
 /// ```
 /// use std::io::BufReader;
-/// use miniboosts::{Classifier, Sample};
+/// use miniboosts::{Classifier, Features, Sample};
 /// use miniboosts::core::helpers;
 ///
 /// // h(x) = sign(x), a {-1, +1}-valued hypothesis.
 /// struct SignOfX;
 /// impl Classifier for SignOfX {
-///     fn confidence(&self, sample: &Sample, row: usize) -> f64 {
+///     fn confidence(&self, sample: &Features, row: usize) -> f64 {
 ///         sample["x"][row].signum()
 ///     }
 /// }
 ///
 /// let csv = b"x,class\n-2,-1\n-1,1\n1,1\n2,1\n";
-/// let sample = Sample::from_reader(BufReader::new(&csv[..]), true)
+/// let sample = Features::from_reader(BufReader::new(&csv[..]), true)
 ///     .unwrap()
-///     .set_target("class");
+///     .set_target("class").unwrap();
 ///
 /// // Only row 1 is misclassified. Under the uniform distribution the
 /// // weighted error is 1/4, so the edge is 1 - 2 * 1/4 = 1/2 (exact).
@@ -86,21 +86,21 @@ pub fn edge_from_margins(margins: &[f64], dist: &[f64]) -> f64 {
 /// # Examples
 /// ```
 /// # use std::io::BufReader;
-/// # use miniboosts::{Classifier, Sample};
+/// # use miniboosts::{Classifier, Features, Sample};
 /// # use miniboosts::core::helpers;
 /// #
 /// # // h(x) = sign(x), a {-1, +1}-valued hypothesis.
 /// # struct SignOfX;
 /// # impl Classifier for SignOfX {
-/// #     fn confidence(&self, sample: &Sample, row: usize) -> f64 {
+/// #     fn confidence(&self, sample: &Features, row: usize) -> f64 {
 /// #         sample["x"][row].signum()
 /// #     }
 /// # }
 /// #
 /// # let csv = b"x,class\n-2,-1\n-1,1\n1,1\n2,1\n";
-/// # let sample = Sample::from_reader(BufReader::new(&csv[..]), true)
+/// # let sample = Features::from_reader(BufReader::new(&csv[..]), true)
 /// #     .unwrap()
-/// #     .set_target("class");
+/// #     .set_target("class").unwrap();
 /// let margins: Vec<f64> = helpers::margins(&sample, &SignOfX).collect();
 /// // A positive margin means a correct prediction.
 /// assert_eq!(margins, vec![1.0, -1.0, 1.0, 1.0]);
@@ -134,21 +134,21 @@ where
 /// # Examples
 /// ```
 /// # use std::io::BufReader;
-/// # use miniboosts::{Classifier, Sample};
+/// # use miniboosts::{Classifier, Features, Sample};
 /// # use miniboosts::core::helpers;
 /// #
 /// # // h(x) = sign(x), a {-1, +1}-valued hypothesis.
 /// # struct SignOfX;
 /// # impl Classifier for SignOfX {
-/// #     fn confidence(&self, sample: &Sample, row: usize) -> f64 {
+/// #     fn confidence(&self, sample: &Features, row: usize) -> f64 {
 /// #         sample["x"][row].signum()
 /// #     }
 /// # }
 /// #
 /// # let csv = b"x,class\n-2,-1\n-1,1\n1,1\n2,1\n";
-/// # let sample = Sample::from_reader(BufReader::new(&csv[..]), true)
+/// # let sample = Features::from_reader(BufReader::new(&csv[..]), true)
 /// #     .unwrap()
-/// #     .set_target("class");
+/// #     .set_target("class").unwrap();
 /// let logs: Vec<f64> = helpers::log_exp_distribution(2.0, &sample, &SignOfX).collect();
 /// // -eta * margin: misclassified examples get the larger log weight.
 /// assert_eq!(logs, vec![-2.0, 2.0, -2.0, -2.0]);
@@ -180,21 +180,21 @@ where
 /// # Examples
 /// ```
 /// # use std::io::BufReader;
-/// # use miniboosts::{Classifier, Sample};
+/// # use miniboosts::{Classifier, Features, Sample};
 /// # use miniboosts::core::helpers;
 /// #
 /// # // h(x) = sign(x), a {-1, +1}-valued hypothesis.
 /// # struct SignOfX;
 /// # impl Classifier for SignOfX {
-/// #     fn confidence(&self, sample: &Sample, row: usize) -> f64 {
+/// #     fn confidence(&self, sample: &Features, row: usize) -> f64 {
 /// #         sample["x"][row].signum()
 /// #     }
 /// # }
 /// #
 /// # let csv = b"x,class\n-2,-1\n-1,1\n1,1\n2,1\n";
-/// # let sample = Sample::from_reader(BufReader::new(&csv[..]), true)
+/// # let sample = Features::from_reader(BufReader::new(&csv[..]), true)
 /// #     .unwrap()
-/// #     .set_target("class");
+/// #     .set_target("class").unwrap();
 /// // Without capping (nu = 1): d ∝ exp(-eta * margin), so the
 /// // misclassified example has e^(2 eta) times the weight of the others.
 /// let d = helpers::exp_distribution(0.5, 1.0, &sample, &SignOfX);
@@ -776,6 +776,8 @@ pub fn argmax(arr: &[f64]) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[allow(unused_imports)]
+    use crate::Features;
 
     fn assert_distribution(actual: &[f64], expected: &[f64], cap: f64) {
         assert_eq!(actual.len(), expected.len());
@@ -955,7 +957,7 @@ mod tests {
     }
 
     impl Classifier for TestHypothesis {
-        fn confidence(&self, sample: &Sample, row: usize) -> f64 {
+        fn confidence(&self, sample: &Features, row: usize) -> f64 {
             let value = sample["test"][row];
             if value < self.threshold { -1f64 } else { 1f64 }
         }
@@ -964,9 +966,10 @@ mod tests {
     fn training_examples(bytes: &[u8]) -> Sample {
         use std::io::BufReader;
         let reader = BufReader::new(bytes);
-        Sample::from_reader(reader, true)
+        Features::from_reader(reader, true)
             .unwrap()
             .set_target("class")
+            .unwrap()
     }
 
     fn training_examples_case_01() -> Sample {

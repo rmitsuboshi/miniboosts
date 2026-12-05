@@ -4,12 +4,13 @@ use miniboosts::{Classifier, CurrentHypothesis, DecisionTreeClassifier, Sample, 
 use std::io::BufReader;
 
 fn separable_sample() -> Sample {
-    Sample::from_reader(
+    Features::from_reader(
         BufReader::new(&b"x,class\n-2,-1\n-1,-1\n1,1\n2,1\n"[..]),
         true,
     )
     .unwrap()
     .set_target("class")
+    .unwrap()
 }
 
 fn assert_empty_before_first_round<B>(mut booster: B, sample: &Sample)

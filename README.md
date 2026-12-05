@@ -39,13 +39,14 @@ in-memory dataset:
 
 ```rust
 use std::io::BufReader;
-use miniboosts::{Sample, prelude::*};
+use miniboosts::{Features, Sample, prelude::*};
 
 fn main() {
     let csv = b"x,class\n-2,-1\n-1,-1\n1,1\n2,1\n";
-    let sample = Sample::from_reader(BufReader::new(&csv[..]), true)
+    let sample: Sample = Features::from_reader(BufReader::new(&csv[..]), true)
         .unwrap()
-        .set_target("class");
+        .set_target("class")
+        .unwrap();
     let learner = DecisionTreeBuilder::new(&sample)
         .max_depth(2)
         .split_by(SplitBy::Entropy)
@@ -58,8 +59,13 @@ fn main() {
 }
 ```
 
-For CSV or SVMlight files, use `SampleReader::default()`. Binary classification
-labels must be `-1` and `1`, with both classes present in the training sample.
+For CSV or SVMlight files, use `SampleReader::default()`. A `Sample` (short
+for `Sample<Binary>`) accepts only the labels `-1` and `1`, and rejects others
+when it is made; map two other label values (e.g. `0` and `1`) with
+`BinaryEncoding` and `Features::set_binary_target`. Both classes must be
+present in the training sample. Each booster accepts only weak learners for
+the problem it poses (`Booster::Problem`), so a mismatched pair, such as a
+regression tree given to AdaBoost, does not compile.
 The assertion checks predictions on this training sample; use a separate test
 set to evaluate performance on unseen data.
 
@@ -73,7 +79,7 @@ this example uses `serde_json`:
 use miniboosts::{DecisionTreeClassifier, Sample, WeightedMajority, prelude::*};
 
 let rows = vec![vec![-2.0], vec![-1.0], vec![1.0], vec![2.0]];
-let sample = Sample::from_dense(&rows, Some(&[-1.0, -1.0, 1.0, 1.0])).unwrap();
+let sample = Sample::from_dense(&rows, &[-1.0, -1.0, 1.0, 1.0]).unwrap();
 let tree = DecisionTreeBuilder::new(&sample).max_depth(1).build();
 let f = AdaBoost::init(&sample).force_quit_at(5).run(&tree);
 
@@ -275,7 +281,7 @@ cargo run --release --locked -p miniboosts-example -- --list
 ## Development
 
 - `src/core/`: data, traits, and shared utilities.
-- `src/boosters/`, `src/weak_learners/`: algorithm implementations.
+- `src/boosters/<task>/` (e.g. `binary/`), `src/weak_learners/`: algorithm implementations.
 - `src/optimization/`, `src/hypotheses/`, `src/logging/`: solvers, aggregation, and measurement.
 - `src/lib.rs`, `src/prelude.rs`: public exports.
 - `tests/`: integration tests and shared fixtures.
