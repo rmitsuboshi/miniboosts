@@ -6,10 +6,11 @@
 //! [`Booster::run`](crate::core::Booster::run). The weak learners it accepts
 //! are fixed by the problem it poses ([`Booster::Problem`](crate::core::Booster::Problem)).
 //!
-//! - [`binary`]: binary classification with labels `-1` and `+1` (every
-//!   booster of this crate).
+//! - [`binary`]: binary classification with labels `-1` and `+1`.
+//! - [`regression`]: regression with real-valued targets.
 //!
 //! All boosters are also exported at the crate root and in the prelude.
 
 pub mod binary;
 pub(crate) mod line_search;
+pub mod regression;

@@ -40,6 +40,9 @@ pub use crate::boosters::binary::softboost::SoftBoost;
 pub use crate::boosters::binary::sparsiboost::SparsiBoost;
 pub use crate::boosters::binary::subsample_majority::{LarsenRitzert, MajorityOfFive};
 pub use crate::boosters::binary::totalboost::TotalBoost;
+pub use crate::boosters::regression::gradient_boosting::{
+    GradientBoostingRegression, RegressionLoss,
+};
 
 pub use crate::weak_learners::boosted::{BoostedHypothesis, BoostedLearner};
 pub use crate::weak_learners::finite_class::{ClassMember, FiniteClass, TableHypothesis};

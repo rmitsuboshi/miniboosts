@@ -684,6 +684,7 @@ fn max_abs(a: &[f64]) -> f64 {
 
 /// SplitMix64 (Steele, Lea, and Flood, 2014): a small seeded generator, so
 /// results are reproducible without an external dependency.
+#[derive(Debug, Clone)]
 pub(crate) struct SplitMix64 {
     state: u64,
 }
