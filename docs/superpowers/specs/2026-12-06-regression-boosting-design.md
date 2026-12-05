@@ -134,6 +134,14 @@ Built on the Binary page (one tab bar; shared slider, play, chart, GIF save).
   model's own `predict_all`, so the curves equal the model's predictions bit
   for bit (tested). The wasm entry is `train_regression` in
   `web/src/regression.rs`.
+- *Ruling after review (user: "everything looks over- or underfit"):* the
+  first presets had 40 training points, so depth-2 trees over 100 rounds
+  fit the noise (training MSE a tenth of the noise level). MiniBoosts
+  matched scikit-learn to four decimals on the same data, so the cause was
+  the demo setup, not the boosters. The presets now have 150 training
+  points (200 test points); a loaded example draws its true function as a
+  dashed line, and the MSE chart, on a log scale, marks the noise level
+  (test MSE of the true function). Hand-placed points have neither.
 
 ## Verification
 
