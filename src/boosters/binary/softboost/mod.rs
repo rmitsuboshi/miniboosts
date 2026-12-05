@@ -6,7 +6,7 @@
 //! which every collected hypothesis has a small edge. It stops after at most
 //! `⌈2 ln(m / nu) / tolerance²⌉` rounds, or earlier when the projection is
 //! infeasible, has a zero entry, or fails numerically (see
-//! [`SoftBoost::numerical_stop_reason`](crate::boosters::softboost::SoftBoost::numerical_stop_reason)).
+//! [`SoftBoost::numerical_stop_reason`](crate::boosters::binary::softboost::SoftBoost::numerical_stop_reason)).
 
 pub mod algorithm;
 mod solver;

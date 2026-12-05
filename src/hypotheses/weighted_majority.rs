@@ -119,7 +119,7 @@ where
 }
 
 /// A weighted combination of hypotheses; the output of every booster in this
-/// crate except [`GraphSeparationBoosting`](crate::boosters::graph_separation_boosting::GraphSeparationBoosting).
+/// crate except [`GraphSeparationBoosting`](crate::boosters::binary::graph_separation_boosting::GraphSeparationBoosting).
 ///
 /// As a [`Classifier`], its confidence on an example `x` is
 /// ```txt
@@ -134,7 +134,7 @@ where
 /// return weights with `‖w‖_1 = 1`. Weights can be negative (for example, an
 /// AdaBoost coefficient of a hypothesis with negative edge), so the weights
 /// are not necessarily a convex combination.
-/// [`CorrectiveErlpBoost`](crate::boosters::corrective_erlpboost::CorrectiveErlpBoost)
+/// [`CorrectiveErlpBoost`](crate::boosters::binary::corrective_erlpboost::CorrectiveErlpBoost)
 /// constructs it directly and keeps weights whose sum can be below one.
 ///
 /// It implements [`serde::Serialize`] and [`serde::Deserialize`] when `H`

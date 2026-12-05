@@ -2,7 +2,7 @@
 //! "Boosting Algorithms for Maximizing the Soft Margin").
 //!
 //! See [`SoftBoost`] for the algorithm, guarantees, and limitations.
-use crate::boosters::softboost::solver::SoftBoostSolver;
+use crate::boosters::binary::softboost::solver::SoftBoostSolver;
 use crate::core::CurrentHypothesis;
 use crate::core::{
     Booster, Classifier, Sample, WeakLearner,
@@ -72,7 +72,7 @@ use std::ops::ControlFlow;
 /// `δ` below `g`. Since `g` can be at most the optimal soft margin over the
 /// whole hypothesis class, this is `δ`-optimal when the weak learner returns a
 /// hypothesis with maximum edge. With `ν = 1` the bound coincides with the
-/// bound for TotalBoost (see [`crate::boosters::totalboost::TotalBoost`]).
+/// bound for TotalBoost (see [`crate::boosters::binary::totalboost::TotalBoost`]).
 ///
 /// # Limitations
 ///

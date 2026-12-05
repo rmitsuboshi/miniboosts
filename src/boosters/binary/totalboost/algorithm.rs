@@ -2,7 +2,7 @@
 //! "Totally Corrective Boosting Algorithms that Maximize the Margin").
 //!
 //! See [`TotalBoost`] for the algorithm, guarantees, and limitations.
-use crate::boosters::softboost::SoftBoost;
+use crate::boosters::binary::softboost::SoftBoost;
 use crate::core::CurrentHypothesis;
 use crate::core::{Booster, Classifier, Sample, WeakLearner};
 use crate::hypotheses::WeightedMajority;

@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 /// Alon, Gonen, Hazan, and Moran,
 /// [Boosting Simple Learners](https://theoretics.episciences.org/10757)
 /// (TheoretiCS, 2023), and the output of
-/// [`GraphSeparationBoosting`](crate::boosters::graph_separation_boosting::GraphSeparationBoosting).
+/// [`GraphSeparationBoosting`](crate::boosters::binary::graph_separation_boosting::GraphSeparationBoosting).
 ///
 /// # Description
 ///

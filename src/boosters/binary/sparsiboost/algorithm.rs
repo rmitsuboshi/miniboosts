@@ -1,6 +1,6 @@
 //! Implementation of SparsiBoost (Grønlund, Larsen, and Mathiasen, 2019).
 //! See the [`SparsiBoost`] struct for details and an example.
-use crate::boosters::adaboostv::AdaBoostV;
+use crate::boosters::binary::adaboostv::AdaBoostV;
 use crate::core::CurrentHypothesis;
 use crate::core::{Booster, Classifier, Sample, WeakLearner};
 use crate::hypotheses::WeightedMajority;

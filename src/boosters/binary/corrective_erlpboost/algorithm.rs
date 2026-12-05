@@ -612,7 +612,7 @@ impl CorrErlpFwObjective {
     ///
     /// # Examples
     /// ```
-    /// use miniboosts::boosters::corrective_erlpboost::CorrErlpFwObjective;
+    /// use miniboosts::boosters::binary::corrective_erlpboost::CorrErlpFwObjective;
     /// use miniboosts::{ErlpSoftMarginObjective, ObjectiveFunction};
     ///
     /// // m = 4 examples, capping ν = 2 (weights ≤ 1/2), regularization η = 10.

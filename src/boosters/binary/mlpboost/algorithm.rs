@@ -3,7 +3,7 @@
 //! by Mitsuboshi, Hatano, and Takimoto.
 //!
 //! See the [`MlpBoost`] struct for the algorithm, guarantees, and an example.
-use crate::boosters::corrective_erlpboost::CorrErlpFwObjective;
+use crate::boosters::binary::corrective_erlpboost::CorrErlpFwObjective;
 use crate::core::CurrentHypothesis;
 use crate::core::{
     Booster, Classifier, Sample, WeakLearner,
