@@ -59,14 +59,14 @@ could run, provided a weak learner that takes a label list.
 | Algorithm | Key | Problem | Lib | Demo | Role | Note |
 |---|---|---|---|---|---|---|
 | AdaBoost.R | `freund1997decision` | `Weighted<Real>` (reduction to binary) | △ | ✓ | classic | Reduces to binary on a continuum of thresholds; rarely used. |
-| AdaBoost.R2 | `drucker1997improving` | `Weighted<Real>` | ✓ | ✓ | classic | Reweights by bounded relative loss; weighted-median output. |
+| AdaBoost.R2 | `drucker1997improving` | `Weighted<Real>` | ✓ | ✓ | classic | **Implemented** (`AdaBoostR2`). Reweights by bounded relative loss; weighted-median output. |
 | Boosting methods for regression | `duffy2002boosting` | `Weighted<Real>` | ✓ | ✓ | classic | SquareLev and others; residual fitting with guarantees. |
 | LP regression boosting | `ratsch2002sparse` | `Weighted<Real>` (column generation) | ✓ | ✓ | classic | ε-insensitive LP, like LPBoost; fits MiniBoosts' LP boosters. |
 | AdaBoost.RT | `solomatine2004adaboostrt` | `Weighted<Real>` | ✓ | ✓ | step | Thresholded relative error as binary error. |
 | AnyBoost | `mason1999boosting` | `Weighted<Real>` | ✓ | ✓ | step | Boosting as functional gradient descent. |
-| Gradient boosting (LS, LAD, Huber) | `friedman2001greedy` | `Weighted<Real>` | ✓ | ✓ | step | Fit trees to negative gradients; shrinkage. |
+| Gradient boosting (LS, LAD, Huber) | `friedman2001greedy` | `Weighted<Real>` | ✓ | ✓ | step | **Implemented** (`GradientBoostingRegression`). Fit trees to negative gradients; shrinkage. |
 | L2Boost | `buhlmann2003boosting` | `Weighted<Real>` | ✓ | ✓ | step | Squared-loss GBM with early-stopping theory. |
-| Stochastic gradient boosting | `friedman2002stochastic` | `Weighted<Real>` (row subsample) | ✓ | ✓ | step | Subsampling per round. |
+| Stochastic gradient boosting | `friedman2002stochastic` | `Weighted<Real>` (row subsample) | ✓ | ✓ | step | **Implemented** (`GradientBoostingRegression::subsample`). Subsampling per round. |
 | Second-order (Newton) boosting | `chen2016xgboost` | `Weighted<Real>` (gradient, hessian) | ✓ | ✓ | sota | Newton leaf values, L2 penalty on leaves, min-gain pruning. |
 | GOSS / histogram splits | `ke2017lightgbm` | `Weighted<Real>` | ✓ | ✓ | sota | Gradient-based one-side sampling; binned splits (MiniBoosts' trees already bin). |
 | Ordered boosting | `prokhorenkova2018catboost` | `Weighted<Real>` | △ | ✓ | sota | Unbiased gradients via permutations; needs per-permutation models. |
@@ -77,9 +77,8 @@ Line of descent for the demo: **AdaBoost.R2 → gradient boosting (LS) →
 stochastic GB → second-order (XGBoost-style)**, with NGBoost as an optional
 probabilistic branch (bands around the curve).
 
-Note: today's `GradientBoosting` trains on ±1 labels (`Sample<Binary>`) and
-outputs a classifier. A regression booster takes `Sample<Real>` and outputs a
-`Regressor`; it can share GBM's residual-fitting core.
+Note: the binary `GradientBoosting` trains on ±1 labels (`Sample<Binary>`);
+the regression boosters take `Sample<Real>` and output a `Regressor`.
 
 ## Ranking
 

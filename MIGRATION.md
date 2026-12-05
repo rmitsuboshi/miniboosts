@@ -118,6 +118,18 @@ impl<H: Classifier> LoggingObjective<Binary, H> for MyObjective {
 Calling `LoggingSoftMarginObjective::name` outside a logger names the
 hypothesis type: `LoggingObjective::<Binary, H>::name(&objective)`.
 
+## New: regression boosters
+
+`AdaBoostR2` (Drucker, 1997) and `GradientBoostingRegression` (Friedman,
+2001; squared, absolute and Huber losses; row subsampling of Friedman, 2002)
+train on a `Sample<Real>` and return a `Regressor` (`WeightedMedian` and
+`AdditiveModel`). They live in `miniboosts::boosters::regression` and are
+exported from the crate root and the prelude. The binary `GradientBoosting`
+is unchanged; it still trains on ±1 labels.
+
+`AdditiveModel` is both a `Classifier` and a `Regressor`; with both traits in
+scope, call `Regressor::predict(&f, ...)`.
+
 ## Module paths
 
 Boosters are grouped by the task they solve:

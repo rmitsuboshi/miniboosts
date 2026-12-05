@@ -181,6 +181,14 @@ Import these types from `miniboosts` or `miniboosts::prelude`:
 | `MajorityOfFive` | [Høgsgaard, Larsen, and Mathiasen][majorityoffive] |
 | `LarsenRitzert` | [Larsen and Ritzert][larsenritzert] |
 
+Regression boosters take a `Sample<Real>` (any finite targets) and return a
+`Regressor`:
+
+| Type | Source |
+| --- | --- |
+| `AdaBoostR2` | [Drucker][adaboostr2] |
+| `GradientBoostingRegression` (squared, absolute, Huber; optional subsampling) | [Friedman][gbm], [Friedman][stochasticgbm] |
+
 `MajorityOfFive` and `LarsenRitzert` are sample-optimal weak-to-strong learners
 that take a majority vote of boosters run on sub-samples. They take the booster
 as a closure (`.booster(|part, weak_learner| ...)`), so any booster above can be
@@ -315,6 +323,8 @@ MiniBoosts is licensed under [MIT](https://github.com/rmitsuboshi/miniboosts/blo
 [brownboost]: https://doi.org/10.1023/A:1010852229904
 [robustboost]: https://arxiv.org/abs/0905.2138
 [gbm]: https://doi.org/10.1214/aos/1013203451
+[stochasticgbm]: https://doi.org/10.1016/S0167-9473(01)00065-2
+[adaboostr2]: https://bibtex.github.io/ICML-1997-Drucker.html
 [logitboost]: https://doi.org/10.1214/aos/1016218223
 [majorityoffive]: https://arxiv.org/abs/2408.17148
 [larsenritzert]: https://arxiv.org/abs/2206.01563

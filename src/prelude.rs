@@ -8,8 +8,10 @@
 //!   [`ErlpBoost`], [`GradientBoosting`] with [`GbmLoss`],
 //!   [`GraphSeparationBoosting`], [`LogitBoost`], [`LpBoost`], [`MadaBoost`],
 //!   [`MlpBoost`], [`RobustBoost`], [`SmoothBoost`], [`SoftBoost`],
-//!   [`SparsiBoost`], [`TotalBoost`]), and the sub-sample majorities
-//!   [`MajorityOfFive`] and [`LarsenRitzert`];
+//!   [`SparsiBoost`], [`TotalBoost`]), the sub-sample majorities
+//!   [`MajorityOfFive`] and [`LarsenRitzert`], and the regression boosters
+//!   [`AdaBoostR2`] with [`R2Loss`] and [`GradientBoostingRegression`] with
+//!   [`RegressionLoss`];
 //! - the weak learners' entry points: the decision tree's
 //!   [`DecisionTreeBuilder`], [`SplitBy`], and [`LeafConfidence`], [`FiniteClass`],
 //!   [`RbfClassBuilder`], [`BoundedLinear`], [`LogisticRegression`] with

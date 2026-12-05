@@ -11,7 +11,7 @@
 //! | Problem | Sample | Feedback | Posed by |
 //! |---|---|---|---|
 //! | [`Weighted<Binary>`] | `Sample<Binary>` | distribution over the examples | every booster except the two below |
-//! | [`Weighted<Real>`] | `Sample<Real>` | weights over the examples | [`GradientBoosting`](crate::GradientBoosting), [`LogitBoost`](crate::LogitBoost) |
+//! | [`Weighted<Real>`] | `Sample<Real>` | weights over the examples | [`GradientBoosting`](crate::GradientBoosting), [`LogitBoost`](crate::LogitBoost), and the regression boosters [`AdaBoostR2`](crate::AdaBoostR2), [`GradientBoostingRegression`](crate::GradientBoostingRegression) |
 //!
 //! Planned, not implemented: `Weighted<Multiclass>` (AdaBoost.M1, SAMME),
 //! `LabelWeighted` (weights over example–label pairs; AdaBoost.MH, M2),
