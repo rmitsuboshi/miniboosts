@@ -35,10 +35,12 @@ alone are `Features`; a `Sample<L>` dereferences to its `Features`.
 - `SampleReader::read` returns `Sample<L>` and reports invalid labels as an
   `io::ErrorKind::InvalidData` error. Where nothing else fixes `L`, annotate:
   `let sample: Sample = SampleReader::default()...read()?;`.
-- **Binary labels must be `-1` or `+1`.** A `{0, 1}` target, which made a
-  booster panic when training began, is now an error when the sample is made
-  (a test sample with such labels was accepted before). Map two other values
-  with `BinaryEncoding`:
+- **Binary labels must be `-1` or `+1`.** A `{0, 1}` target (or any two
+  integers other than `±1`), on which a booster printed a warning and trained
+  anyway, giving a meaningless model, is now an error when the sample is made.
+  Non-integer labels and more than two classes, on which boosters panicked,
+  are also rejected at construction. Map two other values with
+  `BinaryEncoding`:
 
   ```rust,ignore
   let encoding = BinaryEncoding::new(0.0, 1.0)?; // 0 -> -1, 1 -> +1
