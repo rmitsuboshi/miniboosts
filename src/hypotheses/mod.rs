@@ -15,8 +15,10 @@ pub mod additive_model;
 pub mod majority_vote;
 pub mod naive_aggregation;
 pub mod weighted_majority;
+pub mod weighted_median;
 
 pub use additive_model::{AdditiveModel, ScoreLink};
 pub use majority_vote::MajorityVote;
 pub use naive_aggregation::NaiveAggregation;
 pub use weighted_majority::{RefWeightedMajority, WeightedMajority};
+pub use weighted_median::WeightedMedian;

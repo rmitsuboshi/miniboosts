@@ -72,6 +72,7 @@ pub use crate::boosters::binary::softboost::SoftBoost;
 pub use crate::boosters::binary::sparsiboost::SparsiBoost;
 pub use crate::boosters::binary::subsample_majority::{LarsenRitzert, MajorityOfFive};
 pub use crate::boosters::binary::totalboost::TotalBoost;
+pub use crate::boosters::regression::adaboost_r2::{AdaBoostR2, R2Loss};
 pub use crate::boosters::regression::gradient_boosting::{
     GradientBoostingRegression, RegressionLoss,
 };

@@ -10,5 +10,5 @@
 //! weighted real targets, such as
 //! [`RegressionTree`](crate::weak_learners::tree::regression_tree::RegressionTree).
 
-// pub mod adaboost_r2;
+pub mod adaboost_r2;
 pub mod gradient_boosting;

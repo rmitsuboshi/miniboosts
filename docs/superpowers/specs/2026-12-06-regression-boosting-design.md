@@ -75,11 +75,15 @@ does.
 
 ### `AdaBoostR2<'a, H>` (`boosters::regression`)
 
-Drucker 1997, with the weak learner trained on the distribution `p` (the
-paper resamples; passing weights is the deterministic equivalent used by
-scikit-learn and documented as such).
+Drucker 1997, including its bootstrap: each round draws `m` examples from
+`p` with replacement and passes the draw counts `c_i / m` to the weak learner
+as weights (equal to training on the drawn copies for a weighted
+least-squares learner). *Ruling during implementation:* the first version
+passed `p` itself, wrongly assuming scikit-learn does so; with a regression
+tree the rounds then barely differ and boosting does not improve the fit.
+scikit-learn's `AdaBoostRegressor` also resamples.
 
-Round `t`: `h_t` from `(sample, p)`; `D = max_i |h_t(x_i) − y_i|`; losses
+Round `t`: `h_t` from the bootstrap sample; `D = max_i |h_t(x_i) − y_i|`; losses
 `L_i ∈ [0, 1]` by `R2Loss::{Linear, Square, Exponential}` = `|e|/D`,
 `(e/D)²`, `1 − exp(−|e|/D)`; `L̄ = Σ p_i L_i`; if `L̄ ≥ 1/2` stop;
 `β = L̄ / (1 − L̄)`; `p_i ∝ p_i β^{1 − L_i}`. Output: weighted median of the
@@ -87,14 +91,14 @@ Round `t`: `h_t` from `(sample, p)`; `D = max_i |h_t(x_i) − y_i|`; losses
 cumulative weight reaches half the total.
 
 Builder: `init`, `loss(R2Loss)` (default `Linear`), `force_quit_at(T)`
-(default `100`, Drucker's experiments used fixed `T`).
+(default `100`), `seed(u64)` (default `0`).
 
 Boundary cases (implementation choices, documented):
 - `D = 0` (perfect fit on the sample): `β = 0`, infinite weight; the output
   is that hypothesis alone and training stops.
 - `L̄ ≥ 1/2` in the first round: no hypothesis could be weighted; the
-  hypothesis is kept with weight 1 and training stops (scikit-learn's
-  choice), reported by `stop_reason()`.
+  hypothesis is kept with weight 1 and training stops, reported by
+  `stop_reason()`.
 
 New hypothesis `WeightedMedian<H>` in `src/hypotheses/` (`Regressor`).
 
