@@ -29,8 +29,8 @@ let csv = b"x,y,class\n\
     0.5,-2.0,-1\n1.0,-1.8,-1\n-1.8,1.2,-1\n0.2,-0.9,-1\n\
     2.0,-0.5,1\n1.5,1.0,1\n1.0,-0.2,1\n0.5,1.5,1\n\
     -0.5,2.0,1\n-1.0,1.8,1\n1.8,0.4,1\n0.3,0.9,1\n";
-let sample = Sample::from_reader(BufReader::new(&csv[..]), true)?
-    .set_target("class");
+let sample: Sample = Features::from_reader(BufReader::new(&csv[..]), true)?
+    .set_target("class")?;
 
 // Hold out every fourth row as the test sample (used for reporting only).
 let n = sample.shape().0;

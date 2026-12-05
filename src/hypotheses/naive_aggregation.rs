@@ -1,6 +1,6 @@
 //! The lookup-table aggregation rule [`NaiveAggregation`].
 
-use crate::core::{Classifier, Sample};
+use crate::core::{Classifier, Features, Sample};
 use fixedbitset::FixedBitSet;
 use serde::{Deserialize, Serialize};
 
@@ -51,13 +51,13 @@ use serde::{Deserialize, Serialize};
 /// Two threshold rules jointly separate an interval of positives that no
 /// single threshold separates.
 /// ```
-/// use miniboosts::{Classifier, NaiveAggregation, Sample};
+/// use miniboosts::{Classifier, NaiveAggregation, Features, Sample};
 ///
 /// // h(x) = +1 if x >= t, else -1.
 /// #[derive(Clone)]
 /// struct Above(f64);
 /// impl Classifier for Above {
-///     fn confidence(&self, sample: &Sample, row: usize) -> f64 {
+///     fn confidence(&self, sample: &Features, row: usize) -> f64 {
 ///         if sample["feature_0"][row] >= self.0 { 1.0 } else { -1.0 }
 ///     }
 /// }
@@ -65,7 +65,7 @@ use serde::{Deserialize, Serialize};
 /// // Positives exactly on [0, 2).
 /// let rows = vec![vec![-2.0], vec![-1.0], vec![0.0], vec![1.0], vec![2.0], vec![3.0]];
 /// let y = [-1.0, -1.0, 1.0, 1.0, -1.0, -1.0];
-/// let sample = Sample::from_dense(&rows, Some(&y)).unwrap();
+/// let sample = Sample::from_dense(&rows, &y).unwrap();
 ///
 /// let f = NaiveAggregation::new(vec![Above(0.0), Above(2.0)], &sample);
 /// // Positives have prediction vector (+1, -1); negatives (-1, -1) or
@@ -139,12 +139,12 @@ where
     /// When the hypotheses do **not** separate the sample, a negative example
     /// sharing a positive example's prediction vector is predicted `+1`.
     /// ```
-    /// use miniboosts::{Classifier, NaiveAggregation, Sample};
+    /// use miniboosts::{Classifier, NaiveAggregation, Features, Sample};
     ///
     /// // One constant hypothesis: every example has the same vector.
     /// struct AlwaysPositive;
     /// impl Classifier for AlwaysPositive {
-    ///     fn confidence(&self, _: &Sample, _: usize) -> f64 {
+    ///     fn confidence(&self, _: &Features, _: usize) -> f64 {
     ///         1.0
     ///     }
     /// }
@@ -189,18 +189,18 @@ where
     ///
     /// # Examples
     /// ```
-    /// use miniboosts::{Classifier, NaiveAggregation, Sample};
+    /// use miniboosts::{Classifier, NaiveAggregation, Features, Sample};
     ///
     /// #[derive(Clone)]
     /// struct SignOfX;
     /// impl Classifier for SignOfX {
-    ///     fn confidence(&self, sample: &Sample, row: usize) -> f64 {
+    ///     fn confidence(&self, sample: &Features, row: usize) -> f64 {
     ///         sample["feature_0"][row].signum()
     ///     }
     /// }
     ///
     /// let rows = vec![vec![-1.0], vec![2.0]];
-    /// let sample = Sample::from_dense(&rows, Some(&[-1.0, 1.0])).unwrap();
+    /// let sample = Sample::from_dense(&rows, &[-1.0, 1.0]).unwrap();
     /// let hypotheses = vec![SignOfX];
     /// let f = NaiveAggregation::from_slice(&hypotheses, &sample);
     /// assert_eq!(f.predict_all(&sample), vec![-1, 1]);
@@ -216,7 +216,7 @@ impl<H> Classifier for NaiveAggregation<H>
 where
     H: Classifier,
 {
-    fn confidence(&self, sample: &Sample, row: usize) -> f64 {
+    fn confidence(&self, sample: &Features, row: usize) -> f64 {
         let n_hypotheses = self.hypotheses.len();
         let mut bits = FixedBitSet::with_capacity(n_hypotheses);
         self.hypotheses.iter().enumerate().for_each(|(t, h)| {

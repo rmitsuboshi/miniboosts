@@ -95,9 +95,9 @@ use std::ops::ControlFlow;
 /// let csv = b"x,y,class\n\
 ///     -2,1,-1\n-1,-2,-1\n1,-3,-1\n-3,2,-1\n0,-1,-1\n-2,-1,-1\n\
 ///     2,1,1\n1,2,1\n-1,3,1\n3,-1,1\n0,2,1\n2,2,1\n";
-/// let sample = Sample::from_reader(BufReader::new(&csv[..]), true)
+/// let sample = Features::from_reader(BufReader::new(&csv[..]), true)
 ///     .unwrap()
-///     .set_target("class");
+///     .set_target("class").unwrap();
 ///
 /// // A fixed permutation keeps the split reproducible:
 /// // rows ix[0..4] form the test set, the other 8 rows the training set.
@@ -185,9 +185,9 @@ impl<'a, F> SmoothBoost<'a, F> {
     /// # use std::io::BufReader;
     /// # use miniboosts::{Sample, prelude::*};
     /// # let csv = b"x,y,class\n-2,0,-1\n-1,1,-1\n-1,-1,-1\n1,0,1\n2,1,1\n1,-1,1\n";
-    /// # let sample = Sample::from_reader(BufReader::new(&csv[..]), true)
+    /// # let sample = Features::from_reader(BufReader::new(&csv[..]), true)
     /// #     .unwrap()
-    /// #     .set_target("class");
+    /// #     .set_target("class").unwrap();
     /// let learner = DecisionTreeBuilder::new(&sample).max_depth(1).build();
     /// // Defaults: κ = 0.5, γ = 0.25.
     /// let mut booster = SmoothBoost::init(&sample);
@@ -237,9 +237,9 @@ impl<'a, F> SmoothBoost<'a, F> {
     /// # use std::io::BufReader;
     /// # use miniboosts::{Sample, prelude::*};
     /// # let csv = b"x,y,class\n-2,0,-1\n-1,1,-1\n-1,-1,-1\n1,0,1\n2,1,1\n1,-1,1\n";
-    /// # let sample = Sample::from_reader(BufReader::new(&csv[..]), true)
+    /// # let sample = Features::from_reader(BufReader::new(&csv[..]), true)
     /// #     .unwrap()
-    /// #     .set_target("class");
+    /// #     .set_target("class").unwrap();
     /// let learner = DecisionTreeBuilder::new(&sample).max_depth(1).build();
     /// // Aim for training error below κ = 0.1: if the stopping test fires
     /// // before the budget, fewer than 0.1 · 6 examples have margin ≤ θ.
@@ -273,9 +273,9 @@ impl<'a, F> SmoothBoost<'a, F> {
     /// # use std::io::BufReader;
     /// # use miniboosts::{Sample, prelude::*};
     /// # let csv = b"x,y,class\n-2,0,-1\n-1,1,-1\n-1,-1,-1\n1,0,1\n2,1,1\n1,-1,1\n";
-    /// # let sample = Sample::from_reader(BufReader::new(&csv[..]), true)
+    /// # let sample = Features::from_reader(BufReader::new(&csv[..]), true)
     /// #     .unwrap()
-    /// #     .set_target("class");
+    /// #     .set_target("class").unwrap();
     /// let learner = DecisionTreeBuilder::new(&sample).max_depth(1).build();
     /// // Assume edge at least 0.6 (advantage 0.3); θ = 0.3 / 2.3.
     /// let mut booster = SmoothBoost::init(&sample).kappa(0.2).gamma(0.3);
@@ -304,9 +304,9 @@ impl<'a, F> SmoothBoost<'a, F> {
     /// # use std::io::BufReader;
     /// # use miniboosts::{Sample, prelude::*};
     /// # let csv = b"x,y,class\n-2,0,-1\n-1,1,-1\n-1,-1,-1\n1,0,1\n2,1,1\n1,-1,1\n";
-    /// # let sample = Sample::from_reader(BufReader::new(&csv[..]), true)
+    /// # let sample = Features::from_reader(BufReader::new(&csv[..]), true)
     /// #     .unwrap()
-    /// #     .set_target("class");
+    /// #     .set_target("class").unwrap();
     /// // A separating stump has edge 1, so the stopping test fires.
     /// let learner = DecisionTreeBuilder::new(&sample).max_depth(1).build();
     /// let mut booster = SmoothBoost::init(&sample);
@@ -352,6 +352,7 @@ impl<F> Booster<F> for SmoothBoost<'_, F>
 where
     F: Classifier + Clone,
 {
+    type Problem = crate::Weighted<crate::Binary>;
     type Output = WeightedMajority<F>;
 
     fn name(&self) -> &str {
@@ -372,7 +373,7 @@ where
     }
 
     fn preprocess(&mut self) {
-        self.sample.is_valid_binary_instance();
+        self.sample.assert_both_classes();
         self.n_examples = self.sample.shape().0;
         // Set the parameter `theta`.
         self.theta();
@@ -470,11 +471,13 @@ where
 #[cfg(test)]
 mod regression_tests {
     use super::*;
+    #[allow(unused_imports)]
+    use crate::Features;
 
     #[derive(Clone)]
     struct Constant(f64);
     impl Classifier for Constant {
-        fn confidence(&self, _: &Sample, _: usize) -> f64 {
+        fn confidence(&self, _: &Features, _: usize) -> f64 {
             self.0
         }
     }

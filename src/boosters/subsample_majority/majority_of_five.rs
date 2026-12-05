@@ -66,7 +66,7 @@ use std::ops::ControlFlow;
 ///
 /// let rows: Vec<Vec<f64>> = (0..40).map(|i| vec![i as f64]).collect();
 /// let y: Vec<f64> = (0..40).map(|i| if i < 20 { -1.0 } else { 1.0 }).collect();
-/// let sample = Sample::from_dense(&rows, Some(&y)).unwrap();
+/// let sample = Sample::from_dense(&rows, &y).unwrap();
 ///
 /// let labels: Vec<i64> = y.iter().map(|&v| v as i64).collect();
 ///
@@ -258,6 +258,7 @@ where
     F: Fn(&Sample, &DynWeakLearner<'_, H>) -> O,
     O: Classifier + Clone,
 {
+    type Problem = crate::Weighted<crate::Binary>;
     type Output = MajorityVote<O>;
 
     fn name(&self) -> &str {
@@ -277,7 +278,7 @@ where
     /// Panics as [`MajorityOfFive::parts`] does, or if the labels are not a
     /// valid binary instance.
     fn preprocess(&mut self) {
-        self.sample.is_valid_binary_instance();
+        self.sample.assert_both_classes();
         self.voters.reset(self.parts());
     }
 
@@ -309,6 +310,8 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[allow(unused_imports)]
+    use crate::Features;
 
     #[test]
     fn parts_partition_the_rows() {
@@ -335,11 +338,11 @@ mod tests {
         let y: Vec<f64> = (0..12)
             .map(|i| if i % 2 == 0 { 1.0 } else { -1.0 })
             .collect();
-        let sample = Sample::from_dense(&rows, Some(&y)).unwrap();
+        let sample = Sample::from_dense(&rows, &y).unwrap();
         #[derive(Clone)]
         struct Seen(Vec<usize>);
         impl Classifier for Seen {
-            fn confidence(&self, _: &Sample, _: usize) -> f64 {
+            fn confidence(&self, _: &Features, _: usize) -> f64 {
                 1.0
             }
         }

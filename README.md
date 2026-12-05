@@ -39,13 +39,14 @@ in-memory dataset:
 
 ```rust
 use std::io::BufReader;
-use miniboosts::{Sample, prelude::*};
+use miniboosts::{Features, Sample, prelude::*};
 
 fn main() {
     let csv = b"x,class\n-2,-1\n-1,-1\n1,1\n2,1\n";
-    let sample = Sample::from_reader(BufReader::new(&csv[..]), true)
+    let sample: Sample = Features::from_reader(BufReader::new(&csv[..]), true)
         .unwrap()
-        .set_target("class");
+        .set_target("class")
+        .unwrap();
     let learner = DecisionTreeBuilder::new(&sample)
         .max_depth(2)
         .split_by(SplitBy::Entropy)
@@ -73,7 +74,7 @@ this example uses `serde_json`:
 use miniboosts::{DecisionTreeClassifier, Sample, WeightedMajority, prelude::*};
 
 let rows = vec![vec![-2.0], vec![-1.0], vec![1.0], vec![2.0]];
-let sample = Sample::from_dense(&rows, Some(&[-1.0, -1.0, 1.0, 1.0])).unwrap();
+let sample = Sample::from_dense(&rows, &[-1.0, -1.0, 1.0, 1.0]).unwrap();
 let tree = DecisionTreeBuilder::new(&sample).max_depth(1).build();
 let f = AdaBoost::init(&sample).force_quit_at(5).run(&tree);
 

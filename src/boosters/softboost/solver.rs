@@ -280,6 +280,8 @@ fn projection_status(status: SolverStatus) -> Result<bool, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[allow(unused_imports)]
+    use crate::Features;
     use std::io::{BufReader, Cursor};
 
     #[test]
@@ -298,18 +300,20 @@ mod tests {
 
     struct Margins([f64; 3]);
     impl Classifier for Margins {
-        fn confidence(&self, sample: &Sample, row: usize) -> f64 {
-            self.0[row] * sample.target()[row]
+        fn confidence(&self, _: &Features, row: usize) -> f64 {
+            // The labels of `sample()` below.
+            self.0[row] * [1.0, -1.0, 1.0][row]
         }
     }
 
     fn sample() -> Sample {
-        Sample::from_reader(
+        Features::from_reader(
             BufReader::new(Cursor::new(b"x,class\n0,1\n1,-1\n2,1\n")),
             true,
         )
         .unwrap()
         .set_target("class")
+        .unwrap()
     }
 
     #[test]

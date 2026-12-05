@@ -38,7 +38,7 @@ mod tests {
                 y.push(if a * a + b * b < 2.25 { 1.0 } else { -1.0 });
             }
         }
-        (Sample::from_dense(&rows, Some(&y)).unwrap(), y)
+        (Sample::from_dense(&rows, &y).unwrap(), y)
     }
 
     fn accuracy(h: &TwoLayerNetworkClassifier, sample: &Sample, y: &[f64]) -> f64 {
@@ -177,7 +177,7 @@ mod tests {
         // Opposite labels on identical inputs: every edge is 0, so all four
         // attempts run and the call is a shortfall.
         let rows = vec![vec![1.0, 2.0], vec![1.0, 2.0]];
-        let tie = Sample::from_dense(&rows, Some(&[-1.0, 1.0])).unwrap();
+        let tie = Sample::from_dense(&rows, &[-1.0, 1.0]).unwrap();
         let learner = TwoLayerNetwork::new(2).iterations(3);
         let h = learner.produce(&tie, &[0.5, 0.5]);
         assert_eq!(learner.shortfalls(), 1);
@@ -214,7 +214,7 @@ mod tests {
             }
             indptr.push(indices.len());
         }
-        let sparse = Sample::from_csc(81, &indptr, &indices, &data, Some(sample.target())).unwrap();
+        let sparse = Sample::from_csc(81, &indptr, &indices, &data, sample.target()).unwrap();
         let g = TwoLayerNetwork::new(5)
             .iterations(30)
             .produce(&sparse, &uniform(81));
@@ -269,8 +269,8 @@ mod tests {
             assert!(std::panic::catch_unwind(|| learner.produce(&sample, &dist)).is_err());
         }
         let rows = vec![vec![0.0], vec![1.0]];
-        let zero_one = Sample::from_dense(&rows, Some(&[0.0, 1.0])).unwrap();
-        assert!(std::panic::catch_unwind(|| learner.produce(&zero_one, &[0.5, 0.5])).is_err());
+        // Labels {0, 1} are rejected when the sample is made.
+        assert!(Sample::<crate::Binary>::from_dense(&rows, &[0.0, 1.0]).is_err());
         assert!(std::panic::catch_unwind(|| TwoLayerNetwork::new(0)).is_err());
         assert!(std::panic::catch_unwind(|| TwoLayerNetwork::new(2).iterations(0)).is_err());
         assert!(std::panic::catch_unwind(|| TwoLayerNetwork::new(2).batch_size(0)).is_err());

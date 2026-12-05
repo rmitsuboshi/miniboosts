@@ -92,9 +92,9 @@ use std::ops::ControlFlow;
 /// let csv = b"x,y,class\n\
 ///     -2,1,-1\n-1,-2,-1\n1,-3,-1\n-3,2,-1\n0,-1,-1\n-2,-1,-1\n\
 ///     2,1,1\n1,2,1\n-1,3,1\n3,-1,1\n0,2,1\n2,2,1\n";
-/// let sample = Sample::from_reader(BufReader::new(&csv[..]), true)
+/// let sample = Features::from_reader(BufReader::new(&csv[..]), true)
 ///     .unwrap()
-///     .set_target("class");
+///     .set_target("class").unwrap();
 /// let tree = DecisionTreeBuilder::new(&sample).max_depth(2).build();
 ///
 /// let mut booster = RobustBoost::init(&sample)
@@ -217,9 +217,9 @@ impl<'a, F> RobustBoost<'a, F> {
     /// # use std::io::BufReader;
     /// # use miniboosts::{Sample, prelude::*};
     /// # let csv = b"x,y,class\n-2,0,-1\n-1,1,-1\n-1,-1,-1\n1,0,1\n2,1,1\n1,-1,1\n";
-    /// # let sample = Sample::from_reader(BufReader::new(&csv[..]), true)
+    /// # let sample = Features::from_reader(BufReader::new(&csv[..]), true)
     /// #     .unwrap()
-    /// #     .set_target("class");
+    /// #     .set_target("class").unwrap();
     /// let tree = DecisionTreeBuilder::new(&sample).max_depth(1).build();
     /// let mut booster = RobustBoost::init(&sample).sigma_f(0.2).force_quit_at(20);
     /// let f = booster.run(&tree);
@@ -271,6 +271,7 @@ impl<F> Booster<F> for RobustBoost<'_, F>
 where
     F: Classifier + Clone,
 {
+    type Problem = crate::Weighted<crate::Binary>;
     type Output = WeightedMajority<F>;
 
     fn name(&self) -> &str {
@@ -293,7 +294,7 @@ where
     }
 
     fn preprocess(&mut self) {
-        self.sample.is_valid_binary_instance();
+        self.sample.assert_both_classes();
         self.potential = Some(Potential::new(self.tolerance, self.theta, self.sigma_f));
         self.time = Some(0.0);
         self.margins = vec![0.0; self.sample.shape().0];
@@ -376,6 +377,8 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[allow(unused_imports)]
+    use crate::Features;
     use crate::{DecisionTreeBuilder, DecisionTreeClassifier};
     use std::io::BufReader;
 
@@ -383,9 +386,10 @@ mod tests {
         let csv = b"x,y,class\n\
             -2,1,-1\n-1,-2,-1\n1,-3,-1\n-3,2,-1\n0,-1,-1\n-2,-1,-1\n\
             2,1,1\n1,2,1\n-1,3,1\n3,-1,1\n0,2,1\n2,2,1\n";
-        Sample::from_reader(BufReader::new(&csv[..]), true)
+        Features::from_reader(BufReader::new(&csv[..]), true)
             .unwrap()
             .set_target("class")
+            .unwrap()
     }
 
     fn average_potential<F>(b: &RobustBoost<'_, F>) -> f64 {

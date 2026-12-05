@@ -91,7 +91,7 @@ use std::ops::ControlFlow;
 /// - AdaBoost does not maximize the margin and is sensitive to label noise;
 ///   see [`AdaBoostV`](crate::AdaBoostV) and the soft-margin boosters.
 /// - Labels must be `-1` or `+1` and both classes must be present
-///   (checked by [`Sample::is_valid_binary_instance`]).
+///   (checked by [`Sample::assert_both_classes`]).
 ///   Margins `y_i h_t(x_i)` outside `[-1, 1]` cause a panic.
 /// - Each round costs `O(m)` time beyond the weak learner, and the booster
 ///   stores every hypothesis.
@@ -124,9 +124,9 @@ use std::ops::ControlFlow;
 /// let csv = b"x,y,class\n\
 ///     -2,1,-1\n-1,-2,-1\n1,-3,-1\n-3,2,-1\n0,-1,-1\n-2,-1,-1\n\
 ///     2,1,1\n1,2,1\n-1,3,1\n3,-1,1\n0,2,1\n2,2,1\n";
-/// let sample = Sample::from_reader(BufReader::new(&csv[..]), true)
+/// let sample = Features::from_reader(BufReader::new(&csv[..]), true)
 ///     .unwrap()
-///     .set_target("class");
+///     .set_target("class").unwrap();
 ///
 /// // A fixed permutation keeps the split reproducible:
 /// // rows ix[0..4] form the test set, the other 8 rows the training set.
@@ -177,7 +177,7 @@ use std::ops::ControlFlow;
 /// }
 ///
 /// impl Classifier for Stump {
-///     fn confidence(&self, sample: &Sample, row: usize) -> f64 {
+///     fn confidence(&self, sample: &Features, row: usize) -> f64 {
 ///         let x = sample.features()[self.feature][row];
 ///         if x > self.threshold { self.sign } else { -self.sign }
 ///     }
@@ -224,9 +224,9 @@ use std::ops::ControlFlow;
 /// let csv = b"x,y,class\n\
 ///     -2,1,-1\n-1,-2,-1\n1,-3,-1\n-3,2,-1\n0,-1,-1\n-2,-1,-1\n\
 ///     2,1,1\n1,2,1\n-1,3,1\n3,-1,1\n0,2,1\n2,2,1\n";
-/// let sample = Sample::from_reader(BufReader::new(&csv[..]), true)
+/// let sample = Features::from_reader(BufReader::new(&csv[..]), true)
 ///     .unwrap()
-///     .set_target("class");
+///     .set_target("class").unwrap();
 ///
 /// // The booster code is unchanged; only the weak learner differs.
 /// let mut booster = AdaBoost::init(&sample).tolerance(0.1).force_quit_at(10);
@@ -282,9 +282,9 @@ impl<'a, F> AdaBoost<'a, F> {
     /// # use std::io::BufReader;
     /// # use miniboosts::{Sample, prelude::*};
     /// # let csv = b"x,y,class\n-2,0,-1\n-1,1,-1\n-1,-1,-1\n1,0,1\n2,1,1\n1,-1,1\n";
-    /// # let sample = Sample::from_reader(BufReader::new(&csv[..]), true)
+    /// # let sample = Features::from_reader(BufReader::new(&csv[..]), true)
     /// #     .unwrap()
-    /// #     .set_target("class");
+    /// #     .set_target("class").unwrap();
     /// let learner = DecisionTreeBuilder::new(&sample).max_depth(1).build();
     /// // Always configure the budget; the default tolerance `1e-3` allows
     /// // about `10⁶ · ln m` rounds.
@@ -327,9 +327,9 @@ impl<'a, F> AdaBoost<'a, F> {
     /// # use std::io::BufReader;
     /// # use miniboosts::{Sample, prelude::*};
     /// # let csv = b"x,y,class\n-2,0,-1\n-1,1,-1\n-1,-1,-1\n1,0,1\n2,1,1\n1,-1,1\n";
-    /// # let sample = Sample::from_reader(BufReader::new(&csv[..]), true)
+    /// # let sample = Features::from_reader(BufReader::new(&csv[..]), true)
     /// #     .unwrap()
-    /// #     .set_target("class");
+    /// #     .set_target("class").unwrap();
     /// use miniboosts::DecisionTreeClassifier;
     ///
     /// // The hypothesis type must be known before training.
@@ -363,9 +363,9 @@ impl<'a, F> AdaBoost<'a, F> {
     /// # use std::io::BufReader;
     /// # use miniboosts::{Sample, prelude::*};
     /// # let csv = b"x,y,class\n-2,0,-1\n-1,1,-1\n-1,-1,-1\n1,0,1\n2,1,1\n1,-1,1\n";
-    /// # let sample = Sample::from_reader(BufReader::new(&csv[..]), true)
+    /// # let sample = Features::from_reader(BufReader::new(&csv[..]), true)
     /// #     .unwrap()
-    /// #     .set_target("class");
+    /// #     .set_target("class").unwrap();
     /// let learner = DecisionTreeBuilder::new(&sample).max_depth(1).build();
     /// // Exactly 3 rounds, unless a perfect hypothesis stops training earlier
     /// // (on this separable sample the first stump is already perfect).
@@ -393,9 +393,9 @@ impl<'a, F> AdaBoost<'a, F> {
     /// # use std::io::BufReader;
     /// # use miniboosts::{Sample, prelude::*};
     /// # let csv = b"x,y,class\n-2,0,-1\n-1,1,-1\n-1,-1,-1\n1,0,1\n2,1,1\n1,-1,1\n";
-    /// # let sample = Sample::from_reader(BufReader::new(&csv[..]), true)
+    /// # let sample = Features::from_reader(BufReader::new(&csv[..]), true)
     /// #     .unwrap()
-    /// #     .set_target("class");
+    /// #     .set_target("class").unwrap();
     /// let learner = DecisionTreeBuilder::new(&sample).max_depth(1).build();
     /// // Budget ceil(ln 6 / 0.2²) = 45 rounds.
     /// let mut booster = AdaBoost::init(&sample).tolerance(0.2);
@@ -442,6 +442,7 @@ impl<F> Booster<F> for AdaBoost<'_, F>
 where
     F: Classifier + Clone,
 {
+    type Problem = crate::Weighted<crate::Binary>;
     type Output = WeightedMajority<F>;
 
     fn name(&self) -> &str {
@@ -466,7 +467,7 @@ where
     }
 
     fn preprocess(&mut self) {
-        self.sample.is_valid_binary_instance();
+        self.sample.assert_both_classes();
         // Initialize parameters
         let n_sample = self.sample.shape().0;
         let uni = 1.0 / n_sample as f64;
@@ -535,11 +536,13 @@ where
 #[cfg(test)]
 mod log_weight_tests {
     use super::*;
+    #[allow(unused_imports)]
+    use crate::Features;
 
     #[derive(Clone)]
     struct Hypothesis;
     impl Classifier for Hypothesis {
-        fn confidence(&self, _: &Sample, _: usize) -> f64 {
+        fn confidence(&self, _: &Features, _: usize) -> f64 {
             0.0
         }
     }
@@ -637,8 +640,8 @@ mod log_weight_tests {
     #[derive(Clone)]
     struct RecoversMass;
     impl Classifier for RecoversMass {
-        fn confidence(&self, sample: &Sample, row: usize) -> f64 {
-            [-1.0, 1.0][row] * sample.target()[row]
+        fn confidence(&self, sample: &Features, row: usize) -> f64 {
+            [-1.0, 1.0][row] * sample.dummy_label(row)
         }
     }
     impl WeakLearner for RecoversMass {
@@ -668,13 +671,15 @@ mod log_weight_tests {
 #[cfg(test)]
 mod negative_coefficient_tests {
     use super::*;
+    #[allow(unused_imports)]
+    use crate::Features;
 
     // Margins `y h(x)` per row; the sign pattern fixes the edge.
     #[derive(Clone)]
     struct Margins(&'static [f64]);
     impl Classifier for Margins {
-        fn confidence(&self, sample: &Sample, row: usize) -> f64 {
-            self.0[row] * sample.target()[row]
+        fn confidence(&self, sample: &Features, row: usize) -> f64 {
+            self.0[row] * sample.dummy_label(row)
         }
     }
     impl WeakLearner for Margins {
@@ -710,6 +715,8 @@ mod negative_coefficient_tests {
 #[cfg(test)]
 mod parameter_tests {
     use super::*;
+    #[allow(unused_imports)]
+    use crate::Features;
 
     #[test]
     fn tolerance_rejects_nonpositive_and_nonfinite_values() {

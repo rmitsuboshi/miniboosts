@@ -15,9 +15,9 @@
 //! let csv = b"x,y,class\n\
 //!     -2,1,-1\n-1,-2,-1\n1,-3,-1\n-3,2,-1\n0,-1,-1\n-2,-1,-1\n\
 //!     2,1,1\n1,2,1\n-1,3,1\n3,-1,1\n0,2,1\n2,2,1\n";
-//! let sample = Sample::from_reader(BufReader::new(&csv[..]), true)
+//! let sample = Features::from_reader(BufReader::new(&csv[..]), true)
 //!     .unwrap()
-//!     .set_target("class");
+//!     .set_target("class").unwrap();
 //!
 //! let f = AdaBoost::init(&sample).force_quit_at(20).run(&NaiveBayes::new());
 //! let correct = f
@@ -30,7 +30,7 @@
 //! assert!(f.confidence_all(&sample).iter().all(|c| (-1.0..=1.0).contains(c)));
 //! ```
 use crate::core::sample::feature::{separable_sum_at, separable_sums};
-use crate::core::{Classifier, Feature, Sample, WeakLearner};
+use crate::core::{Classifier, Feature, Features, Sample, WeakLearner};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
@@ -106,7 +106,7 @@ impl NaiveBayes {
     /// use miniboosts::weak_learners::naive_bayes::NaiveBayes;
     ///
     /// let rows = vec![vec![0.0], vec![0.0], vec![1.0], vec![1.0]];
-    /// let sample = Sample::from_dense(&rows, Some(&[-1.0, -1.0, 1.0, 1.0])).unwrap();
+    /// let sample = Sample::from_dense(&rows, &[-1.0, -1.0, 1.0, 1.0]).unwrap();
     /// // Each class is a single point (zero variance); the smoothing keeps
     /// // the Gaussians proper. Larger smoothing gives softer confidences.
     /// let sharp = NaiveBayes::new().produce(&sample, &[0.25; 4]);
@@ -246,17 +246,17 @@ impl NaiveBayesClassifier {
     ///
     /// # Examples
     /// ```
-    /// use miniboosts::{Classifier, Sample, WeakLearner};
+    /// use miniboosts::{Classifier, Features, Sample, WeakLearner};
     /// use miniboosts::weak_learners::naive_bayes::NaiveBayes;
     ///
     /// let rows = vec![vec![-1.0], vec![1.0]];
-    /// let sample = Sample::from_dense(&rows, Some(&[-1.0, 1.0])).unwrap();
+    /// let sample = Sample::from_dense(&rows, &[-1.0, 1.0]).unwrap();
     /// let h = NaiveBayes::new().produce(&sample, &[0.5, 0.5]);
     /// // Symmetric classes: x = 0 is equally likely under both.
-    /// let midpoint = Sample::from_dense(&[vec![0.0]], None).unwrap();
+    /// let midpoint = Features::from_dense(&[vec![0.0]]).unwrap();
     /// assert_eq!(h.log_odds(&midpoint, 0), 0.0);
     /// ```
-    pub fn log_odds(&self, sample: &Sample, row: usize) -> f64 {
+    pub fn log_odds(&self, sample: &Features, row: usize) -> f64 {
         if self.only_label.is_none() {
             let columns = sample.columns(&self.feature_names);
             if columns.iter().any(|feature| feature.is_sparse()) {
@@ -300,14 +300,14 @@ impl NaiveBayesClassifier {
 }
 
 impl Classifier for NaiveBayesClassifier {
-    fn confidence(&self, sample: &Sample, row: usize) -> f64 {
+    fn confidence(&self, sample: &Features, row: usize) -> f64 {
         (0.5 * self.log_odds(sample, row)).tanh()
     }
 
     /// Same values as [`Classifier::confidence`] row by row, looking each
     /// feature up once instead of once per row. If a feature is sparse, the
     /// time is proportional to the dense values and the stored entries.
-    fn confidence_all(&self, sample: &Sample) -> Vec<f64> {
+    fn confidence_all(&self, sample: &Features) -> Vec<f64> {
         let n_sample = sample.shape().0;
         // With a single label the features are not read at all.
         let columns = if n_sample == 0 || self.only_label.is_some() {
@@ -338,7 +338,7 @@ mod tests {
         // (weight 0.6). μ+ = 2, σ²+ = 1; μ- = -1, σ²- = 0 + s, with
         // s = ε Var_d(x), Var_d(x) = 0.2·1 + 0.2·9 + 0.6·1 - (0.2 + 0.6 - 0.6)² = 2.56.
         let rows = vec![vec![1.0], vec![3.0], vec![-1.0]];
-        let sample = Sample::from_dense(&rows, Some(&[1.0, 1.0, -1.0])).unwrap();
+        let sample = Sample::from_dense(&rows, &[1.0, 1.0, -1.0]).unwrap();
         let eps = 0.5;
         let h = NaiveBayes::new()
             .var_smoothing(eps)
@@ -350,7 +350,7 @@ mod tests {
             -0.5 * (std::f64::consts::TAU * v).ln() - (x - m).powi(2) / (2.0 * v)
         };
         let expected = (0.4_f64 / 0.6).ln() + ln_n(x, 2.0, var_pos) - ln_n(x, -1.0, var_neg);
-        let point = Sample::from_dense(&[vec![x]], None).unwrap();
+        let point = Features::from_dense(&[vec![x]]).unwrap();
         // Weighted sums of a few terms: agreement to 1e-12.
         assert!((h.log_odds(&point, 0) - expected).abs() < 1e-12);
         assert!((h.confidence(&point, 0) - (expected / 2.0).tanh()).abs() < 1e-12);
@@ -364,7 +364,7 @@ mod tests {
             vec![2.0, -1.0],
             vec![3.0, 0.0],
         ];
-        let sample = Sample::from_dense(&rows, Some(&[-1.0, -1.0, 1.0, 1.0])).unwrap();
+        let sample = Sample::from_dense(&rows, &[-1.0, -1.0, 1.0, 1.0]).unwrap();
         let d = [0.1, 0.2, 0.3, 0.4];
         let scaled: Vec<f64> = d.iter().map(|v| v * 8.0).collect();
         let a = NaiveBayes::new().produce(&sample, &d);
@@ -377,7 +377,7 @@ mod tests {
     #[test]
     fn a_label_without_weight_gives_a_constant() {
         let rows = vec![vec![0.0], vec![1.0]];
-        let sample = Sample::from_dense(&rows, Some(&[-1.0, 1.0])).unwrap();
+        let sample = Sample::from_dense(&rows, &[-1.0, 1.0]).unwrap();
         let h = NaiveBayes::new().produce(&sample, &[0.0, 1.0]);
         assert_eq!(h.confidence_all(&sample), vec![1.0, 1.0]);
         let h = NaiveBayes::new().produce(&sample, &[1.0, 0.0]);
@@ -387,7 +387,7 @@ mod tests {
     #[test]
     fn invalid_inputs_panic() {
         let rows = vec![vec![0.0], vec![1.0]];
-        let sample = Sample::from_dense(&rows, Some(&[-1.0, 1.0])).unwrap();
+        let sample = Sample::from_dense(&rows, &[-1.0, 1.0]).unwrap();
         let learner = NaiveBayes::new();
         for d in [
             vec![0.0, 0.0],

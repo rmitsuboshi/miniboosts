@@ -11,7 +11,7 @@ fn interval() -> (Sample, Vec<i64>) {
         .map(|i| if (15..35).contains(&i) { 1.0 } else { -1.0 })
         .collect();
     let labels = y.iter().map(|&v| v as i64).collect();
-    (Sample::from_dense(&rows, Some(&y)).unwrap(), labels)
+    (Sample::from_dense(&rows, &y).unwrap(), labels)
 }
 
 fn accuracy(predictions: &[i64], labels: &[i64]) -> usize {

@@ -112,9 +112,9 @@ use std::ops::ControlFlow;
 /// let csv = b"x,y,class\n\
 ///     -2,1,-1\n-1,-2,-1\n1,-3,-1\n-3,2,-1\n0,-1,-1\n-2,-1,-1\n\
 ///     2,1,1\n1,2,1\n-1,3,1\n3,-1,1\n0,2,1\n2,2,1\n";
-/// let sample = Sample::from_reader(BufReader::new(&csv[..]), true)
+/// let sample = Features::from_reader(BufReader::new(&csv[..]), true)
 ///     .unwrap()
-///     .set_target("class");
+///     .set_target("class").unwrap();
 ///
 /// // A fixed permutation keeps the split reproducible:
 /// // rows ix[0..4] form the test set, the other 8 rows the training set.
@@ -197,9 +197,9 @@ impl<'a, H> ErlpBoost<'a, H> {
     /// # use std::io::BufReader;
     /// # use miniboosts::{Sample, prelude::*};
     /// # let csv = b"x,y,class\n-2,0,-1\n-1,1,-1\n-1,-1,-1\n1,0,1\n2,1,1\n1,-1,1\n";
-    /// # let sample = Sample::from_reader(BufReader::new(&csv[..]), true)
+    /// # let sample = Features::from_reader(BufReader::new(&csv[..]), true)
     /// #     .unwrap()
-    /// #     .set_target("class");
+    /// #     .set_target("class").unwrap();
     /// let learner = DecisionTreeBuilder::new(&sample).max_depth(1).build();
     /// // A coarser tolerance than the default keeps the subproblems cheap.
     /// let mut booster = ErlpBoost::init(&sample).tolerance(0.1);
@@ -267,9 +267,9 @@ impl<'a, H> ErlpBoost<'a, H> {
     /// # use std::io::BufReader;
     /// # use miniboosts::{Sample, prelude::*};
     /// # let csv = b"x,y,class\n-2,0,-1\n-1,1,-1\n-1,-1,-1\n1,0,1\n2,1,1\n1,-1,1\n";
-    /// # let sample = Sample::from_reader(BufReader::new(&csv[..]), true)
+    /// # let sample = Features::from_reader(BufReader::new(&csv[..]), true)
     /// #     .unwrap()
-    /// #     .set_target("class");
+    /// #     .set_target("class").unwrap();
     /// let learner = DecisionTreeBuilder::new(&sample).max_depth(1).build();
     /// // m = 6: every example weight is at most 1/3.
     /// let mut booster = ErlpBoost::init(&sample).nu(3.0).tolerance(0.1);
@@ -297,9 +297,9 @@ impl<'a, H> ErlpBoost<'a, H> {
     /// # use std::io::BufReader;
     /// # use miniboosts::{Sample, prelude::*};
     /// # let csv = b"x,y,class\n-2,0,-1\n-1,1,-1\n-1,-1,-1\n1,0,1\n2,1,1\n1,-1,1\n";
-    /// # let sample = Sample::from_reader(BufReader::new(&csv[..]), true)
+    /// # let sample = Features::from_reader(BufReader::new(&csv[..]), true)
     /// #     .unwrap()
-    /// #     .set_target("class");
+    /// #     .set_target("class").unwrap();
     /// let learner = DecisionTreeBuilder::new(&sample).max_depth(1).build();
     /// let mut booster = ErlpBoost::init(&sample).tolerance(0.1);
     /// assert_eq!(booster.terminated(), usize::MAX); // not trained yet
@@ -329,9 +329,9 @@ impl<'a, H> ErlpBoost<'a, H> {
     /// # use std::io::BufReader;
     /// # use miniboosts::{Sample, prelude::*};
     /// # let csv = b"x,y,class\n-2,0,-1\n-1,1,-1\n-1,-1,-1\n1,0,1\n2,1,1\n1,-1,1\n";
-    /// # let sample = Sample::from_reader(BufReader::new(&csv[..]), true)
+    /// # let sample = Features::from_reader(BufReader::new(&csv[..]), true)
     /// #     .unwrap()
-    /// #     .set_target("class");
+    /// #     .set_target("class").unwrap();
     /// let learner = DecisionTreeBuilder::new(&sample).max_depth(1).build();
     /// // ε = 0.2: stopping gap 0.1, η = max(1/2, ln(6) / 0.1).
     /// let mut booster = ErlpBoost::init(&sample).tolerance(0.2);
@@ -378,9 +378,9 @@ impl<'a, H> ErlpBoost<'a, H> {
     /// # use std::io::BufReader;
     /// # use miniboosts::{Sample, prelude::*};
     /// # let csv = b"x,y,class\n-2,0,-1\n-1,1,-1\n-1,-1,-1\n1,0,1\n2,1,1\n1,-1,1\n";
-    /// # let sample = Sample::from_reader(BufReader::new(&csv[..]), true)
+    /// # let sample = Features::from_reader(BufReader::new(&csv[..]), true)
     /// #     .unwrap()
-    /// #     .set_target("class");
+    /// #     .set_target("class").unwrap();
     /// use miniboosts::DecisionTreeClassifier;
     ///
     /// let booster = ErlpBoost::<DecisionTreeClassifier>::init(&sample)
@@ -433,6 +433,7 @@ impl<H> Booster<H> for ErlpBoost<'_, H>
 where
     H: Classifier + Clone,
 {
+    type Problem = crate::Weighted<crate::Binary>;
     type Output = WeightedMajority<H>;
 
     fn name(&self) -> &str {
@@ -454,7 +455,7 @@ where
     }
 
     fn preprocess(&mut self) {
-        self.sample.is_valid_binary_instance();
+        self.sample.assert_both_classes();
         let n_sample = self.sample.shape().0;
         let uni = 1.0 / n_sample as f64;
 

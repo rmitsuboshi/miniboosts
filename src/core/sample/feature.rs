@@ -21,12 +21,13 @@ use crate::core::{constants::BUFFER_SIZE, tools::helpers};
 /// Columns are usually obtained from a [`crate::Sample`]:
 /// ```
 /// use std::io::BufReader;
-/// use miniboosts::Sample;
+/// use miniboosts::{Features, Sample};
 ///
 /// let csv = b"x,class\n-2,-1\n0,-1\n3,1\n";
-/// let sample = Sample::from_reader(BufReader::new(&csv[..]), true)
+/// let sample: Sample = Features::from_reader(BufReader::new(&csv[..]), true)
 ///     .unwrap()
-///     .set_target("class");
+///     .set_target("class")
+///     .unwrap();
 /// let x = &sample["x"];
 /// assert_eq!(x.name(), "x");
 /// assert!(x.is_dense()); // CSV columns are stored densely.

@@ -27,14 +27,18 @@
 pub mod booster;
 pub mod constants;
 pub mod hypothesis;
+pub mod label;
+pub mod problem;
 pub mod sample;
 pub mod tools;
 pub mod weak_learner;
 
 pub use tools::{binning, checkers, helpers, tree};
 
-pub use sample::{Feature, Sample, SampleReader};
+pub use label::{Binary, BinaryEncoding, Label, Real};
+pub use sample::{Feature, Features, Sample, SampleReader};
 
+pub use problem::{Problem, Weighted};
 pub use weak_learner::{DynWeakLearner, WeakLearner};
 
 pub use booster::Booster;
@@ -62,9 +66,9 @@ pub use hypothesis::{Classifier, Regressor};
 /// use miniboosts::core::CurrentHypothesis;
 ///
 /// let csv = b"x,class\n-2,-1\n-1,1\n1,1\n2,-1\n";
-/// let sample = Sample::from_reader(BufReader::new(&csv[..]), true)
+/// let sample = Features::from_reader(BufReader::new(&csv[..]), true)
 ///     .unwrap()
-///     .set_target("class");
+///     .set_target("class").unwrap();
 /// let tree = DecisionTreeBuilder::new(&sample).max_depth(1).build();
 /// let mut booster = AdaBoost::init(&sample).force_quit_at(3);
 ///

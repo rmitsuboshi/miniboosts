@@ -19,7 +19,7 @@ use crate::optimization::{ObjectiveFunction, SoftMarginObjective};
 /// #     0.5,-2.0,-1\n1.0,-1.8,-1\n-1.8,1.2,-1\n0.2,-0.9,-1\n\
 /// #     2.0,-0.5,1\n1.5,1.0,1\n1.0,-0.2,1\n0.5,1.5,1\n\
 /// #     -0.5,2.0,1\n-1.0,1.8,1\n1.8,0.4,1\n0.3,0.9,1\n";
-/// # let sample = Sample::from_reader(BufReader::new(&csv[..]), true)?.set_target("class");
+/// # let sample = Features::from_reader(BufReader::new(&csv[..]), true)?.set_target("class").unwrap();
 /// # let n = sample.shape().0;
 /// # let ix: Vec<usize> = (0..n).filter(|i| i % 4 != 0).chain((0..n).filter(|i| i % 4 == 0)).collect();
 /// # let (train, test) = sample.split(&ix, n - n / 4, n);
@@ -102,14 +102,14 @@ pub trait LoggingObjective {
 /// For margins `(1, 0.2, -0.4, 2)` the value with `ν = 1` is the smallest
 /// margin, and with `ν = 2` the mean of the two smallest:
 /// ```
-/// use miniboosts::{Classifier, LoggingObjective, LoggingSoftMarginObjective, Sample};
+/// use miniboosts::{Classifier, LoggingObjective, LoggingSoftMarginObjective, Features, Sample};
 ///
 /// /// A classifier with fixed margins `y_i f(x_i)`, one per example.
 /// struct Fixed([f64; 4]);
 ///
 /// impl Classifier for Fixed {
-///     fn confidence(&self, sample: &Sample, row: usize) -> f64 {
-///         self.0[row] * sample.target()[row]
+///     fn confidence(&self, _: &Features, row: usize) -> f64 {
+///         self.0[row] * (if row < 2 { 1.0 } else { -1.0 })
 ///     }
 /// }
 ///

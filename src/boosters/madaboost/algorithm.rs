@@ -112,9 +112,9 @@ use std::ops::ControlFlow;
 /// let csv = b"x,y,class\n\
 ///     -2,1,-1\n-1,-2,-1\n1,-3,-1\n-3,2,-1\n0,-1,-1\n-2,-1,-1\n\
 ///     2,1,1\n1,2,1\n-1,3,1\n3,-1,1\n0,2,1\n2,2,1\n";
-/// let sample = Sample::from_reader(BufReader::new(&csv[..]), true)
+/// let sample = Features::from_reader(BufReader::new(&csv[..]), true)
 ///     .unwrap()
-///     .set_target("class");
+///     .set_target("class").unwrap();
 ///
 /// // A fixed permutation keeps the split reproducible:
 /// // rows ix[0..4] form the test set, the other 8 rows the training set.
@@ -190,9 +190,9 @@ impl<'a, F> MadaBoost<'a, F> {
     /// # use std::io::BufReader;
     /// # use miniboosts::{Sample, prelude::*};
     /// # let csv = b"x,y,class\n-2,0,-1\n-1,1,-1\n-1,-1,-1\n1,0,1\n2,1,1\n1,-1,1\n";
-    /// # let sample = Sample::from_reader(BufReader::new(&csv[..]), true)
+    /// # let sample = Features::from_reader(BufReader::new(&csv[..]), true)
     /// #     .unwrap()
-    /// #     .set_target("class");
+    /// #     .set_target("class").unwrap();
     /// let learner = DecisionTreeBuilder::new(&sample).max_depth(1).build();
     /// // The default tolerance allows about 10⁶ (m - 1) rounds; cap them.
     /// let mut booster = MadaBoost::init(&sample).force_quit_at(5);
@@ -229,9 +229,9 @@ impl<'a, F> MadaBoost<'a, F> {
     /// # use std::io::BufReader;
     /// # use miniboosts::{Sample, prelude::*};
     /// # let csv = b"x,y,class\n-2,0,-1\n-1,1,-1\n-1,-1,-1\n1,0,1\n2,1,1\n1,-1,1\n";
-    /// # let sample = Sample::from_reader(BufReader::new(&csv[..]), true)
+    /// # let sample = Features::from_reader(BufReader::new(&csv[..]), true)
     /// #     .unwrap()
-    /// #     .set_target("class");
+    /// #     .set_target("class").unwrap();
     /// use miniboosts::DecisionTreeClassifier;
     ///
     /// // The hypothesis type must be known before training.
@@ -256,9 +256,9 @@ impl<'a, F> MadaBoost<'a, F> {
     /// # use std::io::BufReader;
     /// # use miniboosts::{Sample, prelude::*};
     /// # let csv = b"x,y,class\n-2,0,-1\n-1,1,-1\n-1,-1,-1\n1,0,1\n2,1,1\n1,-1,1\n";
-    /// # let sample = Sample::from_reader(BufReader::new(&csv[..]), true)
+    /// # let sample = Features::from_reader(BufReader::new(&csv[..]), true)
     /// #     .unwrap()
-    /// #     .set_target("class");
+    /// #     .set_target("class").unwrap();
     /// let learner = DecisionTreeBuilder::new(&sample).max_depth(1).build();
     /// // At most 3 rounds, fewer if a perfect hypothesis appears.
     /// let mut booster = MadaBoost::init(&sample).force_quit_at(3);
@@ -285,9 +285,9 @@ impl<'a, F> MadaBoost<'a, F> {
     /// # use std::io::BufReader;
     /// # use miniboosts::{Sample, prelude::*};
     /// # let csv = b"x,y,class\n-2,0,-1\n-1,1,-1\n-1,-1,-1\n1,0,1\n2,1,1\n1,-1,1\n";
-    /// # let sample = Sample::from_reader(BufReader::new(&csv[..]), true)
+    /// # let sample = Features::from_reader(BufReader::new(&csv[..]), true)
     /// #     .unwrap()
-    /// #     .set_target("class");
+    /// #     .set_target("class").unwrap();
     /// let learner = DecisionTreeBuilder::new(&sample).max_depth(1).build();
     /// // Budget ceil((6 - 1) / 0.5²) = 20 rounds.
     /// let mut booster = MadaBoost::init(&sample).tolerance(0.5);
@@ -347,6 +347,7 @@ impl<F> Booster<F> for MadaBoost<'_, F>
 where
     F: Classifier + Clone,
 {
+    type Problem = crate::Weighted<crate::Binary>;
     type Output = WeightedMajority<F>;
 
     fn name(&self) -> &str {
@@ -371,7 +372,7 @@ where
     }
 
     fn preprocess(&mut self) {
-        self.sample.is_valid_binary_instance();
+        self.sample.assert_both_classes();
         // Initialize parameters
         let n_examples = self.sample.shape().0;
         self.betas = vec![0f64; n_examples];
@@ -436,6 +437,8 @@ where
 #[cfg(test)]
 mod regression_tests {
     use super::*;
+    #[allow(unused_imports)]
+    use crate::Features;
 
     #[test]
     fn capped_weights_are_normalized_once() {
@@ -521,8 +524,8 @@ mod regression_tests {
     #[derive(Clone)]
     struct RecoversMass;
     impl Classifier for RecoversMass {
-        fn confidence(&self, sample: &Sample, row: usize) -> f64 {
-            [-1.0, 1.0][row] * sample.target()[row]
+        fn confidence(&self, sample: &Features, row: usize) -> f64 {
+            [-1.0, 1.0][row] * sample.dummy_label(row)
         }
     }
     impl WeakLearner for RecoversMass {
@@ -550,6 +553,8 @@ mod regression_tests {
 #[cfg(test)]
 mod parameter_tests {
     use super::*;
+    #[allow(unused_imports)]
+    use crate::Features;
 
     #[test]
     fn tolerance_rejects_nonpositive_and_nonfinite_values() {

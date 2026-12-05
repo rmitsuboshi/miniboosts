@@ -72,7 +72,7 @@ impl<'a, B, W, F, G> Logger<'a, B, W, F, G> {
     /// #     0.5,-2.0,-1\n1.0,-1.8,-1\n-1.8,1.2,-1\n0.2,-0.9,-1\n\
     /// #     2.0,-0.5,1\n1.5,1.0,1\n1.0,-0.2,1\n0.5,1.5,1\n\
     /// #     -0.5,2.0,1\n-1.0,1.8,1\n1.8,0.4,1\n0.3,0.9,1\n";
-    /// # let sample = Sample::from_reader(BufReader::new(&csv[..]), true)?.set_target("class");
+    /// # let sample = Features::from_reader(BufReader::new(&csv[..]), true)?.set_target("class").unwrap();
     /// # let n = sample.shape().0;
     /// # let ix: Vec<usize> = (0..n).filter(|i| i % 4 != 0).chain((0..n).filter(|i| i % 4 == 0)).collect();
     /// # let (train, test) = sample.split(&ix, n - n / 4, n);
@@ -123,7 +123,8 @@ impl<'a, B, W, F, G> Logger<'a, B, W, F, G> {
 
 impl<H, B, W, F, G, O, S> Logger<'_, B, W, F, G>
 where
-    B: Booster<H, Output = O> + CurrentHypothesis<Output = S>,
+    B: Booster<H, Problem = crate::Weighted<crate::Binary>, Output = O>
+        + CurrentHypothesis<Output = S>,
     O: Classifier,
     S: Classifier,
     W: WeakLearner<Hypothesis = H>,
@@ -146,7 +147,7 @@ where
     /// #     0.5,-2.0,-1\n1.0,-1.8,-1\n-1.8,1.2,-1\n0.2,-0.9,-1\n\
     /// #     2.0,-0.5,1\n1.5,1.0,1\n1.0,-0.2,1\n0.5,1.5,1\n\
     /// #     -0.5,2.0,1\n-1.0,1.8,1\n1.8,0.4,1\n0.3,0.9,1\n";
-    /// # let sample = Sample::from_reader(BufReader::new(&csv[..]), true)?.set_target("class");
+    /// # let sample = Features::from_reader(BufReader::new(&csv[..]), true)?.set_target("class").unwrap();
     /// # let n = sample.shape().0;
     /// # let ix: Vec<usize> = (0..n).filter(|i| i % 4 != 0).chain((0..n).filter(|i| i % 4 == 0)).collect();
     /// # let (train, test) = sample.split(&ix, n - n / 4, n);
@@ -197,7 +198,7 @@ where
     /// #     0.5,-2.0,-1\n1.0,-1.8,-1\n-1.8,1.2,-1\n0.2,-0.9,-1\n\
     /// #     2.0,-0.5,1\n1.5,1.0,1\n1.0,-0.2,1\n0.5,1.5,1\n\
     /// #     -0.5,2.0,1\n-1.0,1.8,1\n1.8,0.4,1\n0.3,0.9,1\n";
-    /// # let sample = Sample::from_reader(BufReader::new(&csv[..]), true)?.set_target("class");
+    /// # let sample = Features::from_reader(BufReader::new(&csv[..]), true)?.set_target("class").unwrap();
     /// # let n = sample.shape().0;
     /// # let ix: Vec<usize> = (0..n).filter(|i| i % 4 != 0).chain((0..n).filter(|i| i % 4 == 0)).collect();
     /// # let (train, test) = sample.split(&ix, n - n / 4, n);
@@ -244,7 +245,7 @@ where
     /// #     0.5,-2.0,-1\n1.0,-1.8,-1\n-1.8,1.2,-1\n0.2,-0.9,-1\n\
     /// #     2.0,-0.5,1\n1.5,1.0,1\n1.0,-0.2,1\n0.5,1.5,1\n\
     /// #     -0.5,2.0,1\n-1.0,1.8,1\n1.8,0.4,1\n0.3,0.9,1\n";
-    /// # let sample = Sample::from_reader(BufReader::new(&csv[..]), true)?.set_target("class");
+    /// # let sample = Features::from_reader(BufReader::new(&csv[..]), true)?.set_target("class").unwrap();
     /// # let n = sample.shape().0;
     /// # let ix: Vec<usize> = (0..n).filter(|i| i % 4 != 0).chain((0..n).filter(|i| i % 4 == 0)).collect();
     /// # let (train, test) = sample.split(&ix, n - n / 4, n);
@@ -292,7 +293,7 @@ where
     /// #     0.5,-2.0,-1\n1.0,-1.8,-1\n-1.8,1.2,-1\n0.2,-0.9,-1\n\
     /// #     2.0,-0.5,1\n1.5,1.0,1\n1.0,-0.2,1\n0.5,1.5,1\n\
     /// #     -0.5,2.0,1\n-1.0,1.8,1\n1.8,0.4,1\n0.3,0.9,1\n";
-    /// # let sample = Sample::from_reader(BufReader::new(&csv[..]), true)?.set_target("class");
+    /// # let sample = Features::from_reader(BufReader::new(&csv[..]), true)?.set_target("class").unwrap();
     /// # let n = sample.shape().0;
     /// # let ix: Vec<usize> = (0..n).filter(|i| i % 4 != 0).chain((0..n).filter(|i| i % 4 == 0)).collect();
     /// # let (train, test) = sample.split(&ix, n - n / 4, n);
@@ -418,7 +419,7 @@ where
     /// #     0.5,-2.0,-1\n1.0,-1.8,-1\n-1.8,1.2,-1\n0.2,-0.9,-1\n\
     /// #     2.0,-0.5,1\n1.5,1.0,1\n1.0,-0.2,1\n0.5,1.5,1\n\
     /// #     -0.5,2.0,1\n-1.0,1.8,1\n1.8,0.4,1\n0.3,0.9,1\n";
-    /// # let sample = Sample::from_reader(BufReader::new(&csv[..]), true)?.set_target("class");
+    /// # let sample = Features::from_reader(BufReader::new(&csv[..]), true)?.set_target("class").unwrap();
     /// # let n = sample.shape().0;
     /// # let ix: Vec<usize> = (0..n).filter(|i| i % 4 != 0).chain((0..n).filter(|i| i % 4 == 0)).collect();
     /// # let (train, test) = sample.split(&ix, n - n / 4, n);
@@ -489,7 +490,7 @@ where
     /// #     0.5,-2.0,-1\n1.0,-1.8,-1\n-1.8,1.2,-1\n0.2,-0.9,-1\n\
     /// #     2.0,-0.5,1\n1.5,1.0,1\n1.0,-0.2,1\n0.5,1.5,1\n\
     /// #     -0.5,2.0,1\n-1.0,1.8,1\n1.8,0.4,1\n0.3,0.9,1\n";
-    /// # let sample = Sample::from_reader(BufReader::new(&csv[..]), true)?.set_target("class");
+    /// # let sample = Features::from_reader(BufReader::new(&csv[..]), true)?.set_target("class").unwrap();
     /// # let n = sample.shape().0;
     /// # let ix: Vec<usize> = (0..n).filter(|i| i % 4 != 0).chain((0..n).filter(|i| i % 4 == 0)).collect();
     /// # let (train, test) = sample.split(&ix, n - n / 4, n);
@@ -654,14 +655,16 @@ pub use crate::core::CurrentHypothesis;
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[allow(unused_imports)]
+    use crate::Features;
     use crate::logging::LoggingSoftMarginObjective;
     use std::ops::ControlFlow;
 
     #[derive(Clone)]
     struct Model;
     impl Classifier for Model {
-        fn confidence(&self, sample: &Sample, row: usize) -> f64 {
-            sample.target()[row]
+        fn confidence(&self, sample: &Features, row: usize) -> f64 {
+            sample.dummy_label(row)
         }
     }
     struct Learner;
@@ -673,6 +676,7 @@ mod tests {
     }
     struct Steps(usize);
     impl Booster<Model> for Steps {
+        type Problem = crate::Weighted<crate::Binary>;
         type Output = Model;
         fn name(&self) -> &str {
             "test"

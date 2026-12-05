@@ -72,7 +72,7 @@ use std::ops::ControlFlow;
 /// // A gap between the classes, so that every sub-sample's stump separates them.
 /// let rows: Vec<Vec<f64>> = (0..16).map(|i| vec![if i < 8 { i } else { i + 10 } as f64]).collect();
 /// let y: Vec<f64> = (0..16).map(|i| if i < 8 { -1.0 } else { 1.0 }).collect();
-/// let sample = Sample::from_dense(&rows, Some(&y)).unwrap();
+/// let sample = Sample::from_dense(&rows, &y).unwrap();
 ///
 /// let learner = LarsenRitzert::init(&sample);
 /// // 16 → 4 → 1 rows in A: two levels, 3² sub-samples.
@@ -291,6 +291,7 @@ where
     F: Fn(&Sample, &DynWeakLearner<'_, H>) -> O,
     O: Classifier + Clone,
 {
+    type Problem = crate::Weighted<crate::Binary>;
     type Output = MajorityVote<O>;
 
     fn name(&self) -> &str {
@@ -313,7 +314,7 @@ where
     /// # Panics
     /// Panics if the labels are not a valid binary instance.
     fn preprocess(&mut self) {
-        self.sample.is_valid_binary_instance();
+        self.sample.assert_both_classes();
         self.voters.reset(self.subsamples());
     }
 

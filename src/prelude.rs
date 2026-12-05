@@ -29,9 +29,9 @@
 //! use miniboosts::Sample; // not part of the prelude
 //!
 //! let csv = b"x,y,class\n-2,0,-1\n-1,1,-1\n-1,-1,-1\n1,0,1\n2,1,1\n1,-1,1\n";
-//! let sample = Sample::from_reader(BufReader::new(&csv[..]), true)
+//! let sample = Features::from_reader(BufReader::new(&csv[..]), true)
 //!     .unwrap()
-//!     .set_target("class");
+//!     .set_target("class").unwrap();
 //!
 //! // `DecisionTreeBuilder`, `SplitBy`, `AdaBoost`, and the traits providing
 //! // `run` (`Booster`) and `predict_all` (`Classifier`) all come from the
@@ -49,7 +49,9 @@
 //! assert_eq!(f.predict_all(&sample), vec![-1, -1, -1, 1, 1, 1]);
 //! ```
 
-pub use crate::core::{Booster, Classifier, SampleReader, WeakLearner};
+pub use crate::core::{
+    Binary, Booster, Classifier, Features, Real, SampleReader, WeakLearner, Weighted,
+};
 
 pub use crate::boosters::adaboost::AdaBoost;
 pub use crate::boosters::adaboostv::AdaBoostV;

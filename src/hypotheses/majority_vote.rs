@@ -1,6 +1,6 @@
 //! An unweighted majority vote over the hypotheses' predicted labels.
 
-use crate::core::{Classifier, Sample};
+use crate::core::{Classifier, Features};
 use serde::{Deserialize, Serialize};
 
 /// The unweighted majority vote `x ↦ (1/T) Σ_t pred_t(x)`, where
@@ -13,11 +13,11 @@ use serde::{Deserialize, Serialize};
 ///
 /// # Examples
 /// ```
-/// use miniboosts::{Classifier, MajorityVote, Sample};
+/// use miniboosts::{Classifier, MajorityVote, Features, Sample};
 ///
 /// struct Constant(f64);
 /// impl Classifier for Constant {
-///     fn confidence(&self, _: &Sample, _: usize) -> f64 {
+///     fn confidence(&self, _: &Features, _: usize) -> f64 {
 ///         self.0
 ///     }
 /// }
@@ -45,7 +45,7 @@ impl<H> MajorityVote<H> {
 }
 
 impl<H: Classifier> Classifier for MajorityVote<H> {
-    fn confidence(&self, sample: &Sample, row: usize) -> f64 {
+    fn confidence(&self, sample: &Features, row: usize) -> f64 {
         if self.hypotheses.is_empty() {
             return 0.0;
         }
@@ -55,7 +55,7 @@ impl<H: Classifier> Classifier for MajorityVote<H> {
 
     /// Same values as [`Classifier::confidence`] row by row, with each
     /// hypothesis predicting all rows at once.
-    fn confidence_all(&self, sample: &Sample) -> Vec<f64> {
+    fn confidence_all(&self, sample: &Features) -> Vec<f64> {
         let n_sample = sample.shape().0;
         if self.hypotheses.is_empty() {
             return vec![0.0; n_sample];

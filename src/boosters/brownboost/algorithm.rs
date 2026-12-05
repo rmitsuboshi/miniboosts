@@ -103,9 +103,9 @@ use std::ops::ControlFlow;
 /// let csv = b"x,y,class\n\
 ///     -2,1,-1\n-1,-2,-1\n1,-3,-1\n-3,2,-1\n0,-1,-1\n-2,-1,-1\n\
 ///     2,1,1\n1,2,1\n-1,3,1\n3,-1,1\n0,2,1\n2,2,1\n";
-/// let sample = Sample::from_reader(BufReader::new(&csv[..]), true)
+/// let sample = Features::from_reader(BufReader::new(&csv[..]), true)
 ///     .unwrap()
-///     .set_target("class");
+///     .set_target("class").unwrap();
 ///
 /// // A fixed permutation keeps the split reproducible:
 /// // rows ix[0..4] form the test set, the other 8 rows the training set.
@@ -176,9 +176,9 @@ impl<'a, F> BrownBoost<'a, F> {
     /// # use std::io::BufReader;
     /// # use miniboosts::{Sample, prelude::*};
     /// # let csv = b"x,y,class\n-2,0,-1\n-1,1,-1\n-1,-1,-1\n1,0,1\n2,1,1\n1,-1,1\n";
-    /// # let sample = Sample::from_reader(BufReader::new(&csv[..]), true)
+    /// # let sample = Features::from_reader(BufReader::new(&csv[..]), true)
     /// #     .unwrap()
-    /// #     .set_target("class");
+    /// #     .set_target("class").unwrap();
     /// let learner = DecisionTreeBuilder::new(&sample).max_depth(1).build();
     /// let mut booster = BrownBoost::init(&sample);
     /// let f = booster.run(&learner);
@@ -216,9 +216,9 @@ impl<'a, F> BrownBoost<'a, F> {
     /// # use std::io::BufReader;
     /// # use miniboosts::{Sample, prelude::*};
     /// # let csv = b"x,y,class\n-2,0,-1\n-1,1,-1\n-1,-1,-1\n1,0,1\n2,1,1\n1,-1,1\n";
-    /// # let sample = Sample::from_reader(BufReader::new(&csv[..]), true)
+    /// # let sample = Features::from_reader(BufReader::new(&csv[..]), true)
     /// #     .unwrap()
-    /// #     .set_target("class");
+    /// #     .set_target("class").unwrap();
     /// use miniboosts::DecisionTreeClassifier;
     ///
     /// let booster = BrownBoost::<DecisionTreeClassifier>::init(&sample).tolerance(0.1);
@@ -253,9 +253,9 @@ impl<'a, F> BrownBoost<'a, F> {
     /// # let csv = b"x,y,class\n\
     /// #     -2,1,-1\n-1,-2,-1\n1,-3,-1\n-3,2,-1\n0,-1,-1\n-2,-1,-1\n\
     /// #     2,1,1\n1,2,1\n-1,3,1\n3,-1,1\n0,2,1\n2,2,1\n";
-    /// # let sample = Sample::from_reader(BufReader::new(&csv[..]), true)
+    /// # let sample = Features::from_reader(BufReader::new(&csv[..]), true)
     /// #     .unwrap()
-    /// #     .set_target("class");
+    /// #     .set_target("class").unwrap();
     /// let learner = DecisionTreeBuilder::new(&sample).max_depth(1).build();
     /// let f = BrownBoost::init(&sample)
     ///     .edge_threshold(0.05)
@@ -285,9 +285,9 @@ impl<'a, F> BrownBoost<'a, F> {
     /// # let csv = b"x,y,class\n\
     /// #     -2,1,-1\n-1,-2,-1\n1,-3,-1\n-3,2,-1\n0,-1,-1\n-2,-1,-1\n\
     /// #     2,1,1\n1,2,1\n-1,3,1\n3,-1,1\n0,2,1\n2,2,1\n";
-    /// # let sample = Sample::from_reader(BufReader::new(&csv[..]), true)
+    /// # let sample = Features::from_reader(BufReader::new(&csv[..]), true)
     /// #     .unwrap()
-    /// #     .set_target("class");
+    /// #     .set_target("class").unwrap();
     /// let learner = DecisionTreeBuilder::new(&sample).max_depth(1).build();
     /// let f = BrownBoost::init(&sample).tolerance(0.01).force_quit_at(3).run(&learner);
     /// assert!(f.hypotheses.len() <= 3);
@@ -335,16 +335,16 @@ impl<'a, F> BrownBoost<'a, F> {
     /// # use std::io::BufReader;
     /// # use miniboosts::{Sample, prelude::*};
     /// # let csv = b"x,y,class\n-2,0,-1\n-1,1,-1\n-1,-1,-1\n1,0,1\n2,1,1\n1,-1,1\n";
-    /// # let sample = Sample::from_reader(BufReader::new(&csv[..]), true)
+    /// # let sample = Features::from_reader(BufReader::new(&csv[..]), true)
     /// #     .unwrap()
-    /// #     .set_target("class");
+    /// #     .set_target("class").unwrap();
     /// use miniboosts::{Classifier, WeakLearner};
     ///
     /// // A weak learner whose hypothesis abstains everywhere (correlation 0).
     /// #[derive(Clone)]
     /// struct Abstain;
     /// impl Classifier for Abstain {
-    ///     fn confidence(&self, _: &Sample, _: usize) -> f64 {
+    ///     fn confidence(&self, _: &Features, _: usize) -> f64 {
     ///         0.0
     ///     }
     /// }
@@ -370,6 +370,7 @@ impl<F> Booster<F> for BrownBoost<'_, F>
 where
     F: Classifier + Clone,
 {
+    type Problem = crate::Weighted<crate::Binary>;
     type Output = WeightedMajority<F>;
 
     fn name(&self) -> &str {
@@ -395,7 +396,7 @@ where
     }
 
     fn preprocess(&mut self) {
-        self.sample.is_valid_binary_instance();
+        self.sample.assert_both_classes();
         let n_examples = self.sample.shape().0;
         self.c = self.total_time();
         self.remaining_time = Some(self.c);
@@ -478,6 +479,8 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[allow(unused_imports)]
+    use crate::Features;
     use crate::{DecisionTreeBuilder, DecisionTreeClassifier};
     use libm::erf;
     use std::io::BufReader;
@@ -487,9 +490,10 @@ mod tests {
         let csv = b"x,y,class\n\
             -2,1,-1\n-1,-2,-1\n1,-3,-1\n-3,2,-1\n0,-1,-1\n-2,-1,-1\n\
             2,1,1\n1,2,1\n-1,3,1\n3,-1,1\n0,2,1\n2,2,1\n";
-        Sample::from_reader(BufReader::new(&csv[..]), true)
+        Features::from_reader(BufReader::new(&csv[..]), true)
             .unwrap()
             .set_target("class")
+            .unwrap()
     }
 
     /// Average potential `(1/m) Σ_j erf((r_j + s) / √c)`.

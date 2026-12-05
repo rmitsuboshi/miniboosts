@@ -230,6 +230,7 @@ fn ada_boosted_learner() {
 fn regression_tree_alone() {
     let (train, eval) = data();
     let m = train.shape().0;
-    let h = regression_tree(&train).produce(&train, &vec![1.0 / m as f64; m]);
+    let targets = train.with_target::<miniboosts::Real>(train.target().clone());
+    let h = regression_tree(&train).produce(&targets, &vec![1.0 / m as f64; m]);
     check("regression_tree", Vec::new(), h.predict_all(&eval));
 }

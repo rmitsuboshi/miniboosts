@@ -126,9 +126,9 @@ use std::ops::ControlFlow;
 /// let csv = b"x,y,class\n\
 ///     -2,1,-1\n-1,-2,-1\n1,-3,-1\n-3,2,-1\n0,-1,-1\n-2,-1,-1\n\
 ///     2,1,1\n1,2,1\n-1,3,1\n3,-1,1\n0,2,1\n2,2,1\n";
-/// let sample = Sample::from_reader(BufReader::new(&csv[..]), true)
+/// let sample = Features::from_reader(BufReader::new(&csv[..]), true)
 ///     .unwrap()
-///     .set_target("class");
+///     .set_target("class").unwrap();
 ///
 /// // A fixed permutation keeps the split reproducible:
 /// // rows ix[0..4] form the test set, the other 8 rows the training set.
@@ -230,9 +230,9 @@ impl<'a, F> MlpBoost<'a, F> {
     /// # use std::io::BufReader;
     /// # use miniboosts::{Sample, prelude::*};
     /// # let csv = b"x,y,class\n-2,0,-1\n-1,1,-1\n-1,-1,-1\n1,0,1\n2,1,1\n1,-1,1\n";
-    /// # let sample = Sample::from_reader(BufReader::new(&csv[..]), true)
+    /// # let sample = Features::from_reader(BufReader::new(&csv[..]), true)
     /// #     .unwrap()
-    /// #     .set_target("class");
+    /// #     .set_target("class").unwrap();
     /// let learner = DecisionTreeBuilder::new(&sample).max_depth(1).build();
     /// let mut booster = MlpBoost::init(&sample).tolerance(0.1);
     /// let f = booster.run(&learner);
@@ -294,9 +294,9 @@ impl<'a, F> MlpBoost<'a, F> {
     /// # use std::io::BufReader;
     /// # use miniboosts::{Sample, prelude::*};
     /// # let csv = b"x,y,class\n-2,0,-1\n-1,1,-1\n-1,-1,-1\n1,0,1\n2,1,1\n1,-1,1\n";
-    /// # let sample = Sample::from_reader(BufReader::new(&csv[..]), true)
+    /// # let sample = Features::from_reader(BufReader::new(&csv[..]), true)
     /// #     .unwrap()
-    /// #     .set_target("class");
+    /// #     .set_target("class").unwrap();
     /// let learner = DecisionTreeBuilder::new(&sample).max_depth(1).build();
     /// // m = 6: every example weight is at most 1/3.
     /// let mut booster = MlpBoost::init(&sample).nu(3.0).tolerance(0.1);
@@ -328,9 +328,9 @@ impl<'a, F> MlpBoost<'a, F> {
     /// # use std::io::BufReader;
     /// # use miniboosts::{Sample, prelude::*};
     /// # let csv = b"x,y,class\n-2,0,-1\n-1,1,-1\n-1,-1,-1\n1,0,1\n2,1,1\n1,-1,1\n";
-    /// # let sample = Sample::from_reader(BufReader::new(&csv[..]), true)
+    /// # let sample = Features::from_reader(BufReader::new(&csv[..]), true)
     /// #     .unwrap()
-    /// #     .set_target("class");
+    /// #     .set_target("class").unwrap();
     /// use miniboosts::FwUpdateRule;
     ///
     /// let learner = DecisionTreeBuilder::new(&sample).max_depth(1).build();
@@ -370,9 +370,9 @@ impl<'a, F> MlpBoost<'a, F> {
     /// # use std::io::BufReader;
     /// # use miniboosts::{Sample, prelude::*};
     /// # let csv = b"x,y,class\n-2,0,-1\n-1,1,-1\n-1,-1,-1\n1,0,1\n2,1,1\n1,-1,1\n";
-    /// # let sample = Sample::from_reader(BufReader::new(&csv[..]), true)
+    /// # let sample = Features::from_reader(BufReader::new(&csv[..]), true)
     /// #     .unwrap()
-    /// #     .set_target("class");
+    /// #     .set_target("class").unwrap();
     /// let learner = DecisionTreeBuilder::new(&sample).max_depth(1).build();
     /// let mut booster = MlpBoost::init(&sample).tolerance(0.2);
     /// // Budget ceil(32 ln(6) / 0.2²) = 1434 rounds.
@@ -441,9 +441,9 @@ impl<'a, F> MlpBoost<'a, F> {
     /// # use std::io::BufReader;
     /// # use miniboosts::{Sample, prelude::*};
     /// # let csv = b"x,y,class\n-2,0,-1\n-1,1,-1\n-1,-1,-1\n1,0,1\n2,1,1\n1,-1,1\n";
-    /// # let sample = Sample::from_reader(BufReader::new(&csv[..]), true)
+    /// # let sample = Features::from_reader(BufReader::new(&csv[..]), true)
     /// #     .unwrap()
-    /// #     .set_target("class");
+    /// #     .set_target("class").unwrap();
     /// use miniboosts::DecisionTreeClassifier;
     ///
     /// // The hypothesis type must be known before training.
@@ -471,9 +471,9 @@ impl<'a, F> MlpBoost<'a, F> {
     /// # use std::io::BufReader;
     /// # use miniboosts::{Sample, prelude::*};
     /// # let csv = b"x,y,class\n-2,0,-1\n-1,1,-1\n-1,-1,-1\n1,0,1\n2,1,1\n1,-1,1\n";
-    /// # let sample = Sample::from_reader(BufReader::new(&csv[..]), true)
+    /// # let sample = Features::from_reader(BufReader::new(&csv[..]), true)
     /// #     .unwrap()
-    /// #     .set_target("class");
+    /// #     .set_target("class").unwrap();
     /// let learner = DecisionTreeBuilder::new(&sample).max_depth(1).build();
     /// let mut booster = MlpBoost::init(&sample).tolerance(0.1);
     /// assert_eq!(booster.terminated(), usize::MAX); // not trained yet
@@ -583,6 +583,7 @@ impl<F> Booster<F> for MlpBoost<'_, F>
 where
     F: Classifier + Clone,
 {
+    type Problem = crate::Weighted<crate::Binary>;
     type Output = WeightedMajority<F>;
 
     fn name(&self) -> &str {
@@ -609,7 +610,7 @@ where
     }
 
     fn preprocess(&mut self) {
-        self.sample.is_valid_binary_instance();
+        self.sample.assert_both_classes();
         self.n_examples = self.sample.shape().0;
 
         self.eta();
@@ -711,12 +712,14 @@ where
 #[cfg(test)]
 mod regression_tests {
     use super::*;
+    #[allow(unused_imports)]
+    use crate::Features;
 
     #[derive(Clone, Debug, PartialEq)]
     struct Margins([f64; 3]);
     impl Classifier for Margins {
-        fn confidence(&self, sample: &Sample, row: usize) -> f64 {
-            self.0[row] * sample.target()[row]
+        fn confidence(&self, sample: &Features, row: usize) -> f64 {
+            self.0[row] * sample.dummy_label(row)
         }
     }
     impl WeakLearner for Margins {
@@ -802,9 +805,9 @@ mod regression_tests {
             calls: Rc<Cell<usize>>,
         }
         impl Classifier for Counted {
-            fn confidence(&self, sample: &Sample, row: usize) -> f64 {
+            fn confidence(&self, sample: &Features, row: usize) -> f64 {
                 self.calls.set(self.calls.get() + 1);
-                self.values[row] * sample.target()[row]
+                self.values[row] * sample.dummy_label(row)
             }
         }
         impl WeakLearner for Counted {

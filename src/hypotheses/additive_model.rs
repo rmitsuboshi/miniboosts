@@ -2,7 +2,7 @@
 //! hypotheses, returned by [`GradientBoosting`](crate::GradientBoosting)
 //! and [`LogitBoost`](crate::LogitBoost).
 
-use crate::core::{Classifier, Regressor, Sample};
+use crate::core::{Classifier, Features, Regressor};
 use serde::{Deserialize, Serialize};
 
 /// How an [`AdditiveModel`] turns its score `F(x)` into a confidence.
@@ -23,12 +23,12 @@ pub enum ScoreLink {
 ///
 /// # Examples
 /// ```
-/// use miniboosts::{Classifier, Regressor, Sample};
+/// use miniboosts::{Classifier, Regressor, Features, Sample};
 /// use miniboosts::hypotheses::{AdditiveModel, ScoreLink};
 ///
 /// struct Constant(f64);
 /// impl Regressor for Constant {
-///     fn predict(&self, _: &Sample, _: usize) -> f64 {
+///     fn predict(&self, _: &Features, _: usize) -> f64 {
 ///         self.0
 ///     }
 /// }
@@ -79,7 +79,7 @@ impl<H> AdditiveModel<H> {
 
 impl<H: Regressor> Regressor for AdditiveModel<H> {
     /// Returns the score `F(x)`.
-    fn predict(&self, sample: &Sample, row: usize) -> f64 {
+    fn predict(&self, sample: &Features, row: usize) -> f64 {
         self.intercept
             + self
                 .coefficients
@@ -91,7 +91,7 @@ impl<H: Regressor> Regressor for AdditiveModel<H> {
 
     /// Same values as [`Regressor::predict`] row by row, with one
     /// `predict_all` call per hypothesis.
-    fn predict_all(&self, sample: &Sample) -> Vec<f64> {
+    fn predict_all(&self, sample: &Features) -> Vec<f64> {
         // `-0.0` is the start of `Iterator::sum`, so the bits agree.
         let mut sums = vec![-0.0_f64; sample.shape().0];
         for (c, h) in self.coefficients.iter().zip(&self.hypotheses) {
@@ -104,13 +104,13 @@ impl<H: Regressor> Regressor for AdditiveModel<H> {
 }
 
 impl<H: Regressor> Classifier for AdditiveModel<H> {
-    fn confidence(&self, sample: &Sample, row: usize) -> f64 {
+    fn confidence(&self, sample: &Features, row: usize) -> f64 {
         self.link(Regressor::predict(self, sample, row))
     }
 
     /// Same values as [`Classifier::confidence`] row by row, through
     /// [`Regressor::predict_all`].
-    fn confidence_all(&self, sample: &Sample) -> Vec<f64> {
+    fn confidence_all(&self, sample: &Features) -> Vec<f64> {
         Regressor::predict_all(self, sample)
             .into_iter()
             .map(|score| self.link(score))

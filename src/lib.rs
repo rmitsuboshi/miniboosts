@@ -12,7 +12,8 @@ pub mod weak_learners;
 pub mod prelude;
 
 pub use crate::core::{
-    Booster, Classifier, DynWeakLearner, Regressor, Sample, SampleReader, WeakLearner,
+    Binary, BinaryEncoding, Booster, Classifier, DynWeakLearner, Features, Label, Problem, Real,
+    Regressor, Sample, SampleReader, WeakLearner, Weighted,
 };
 pub use crate::hypotheses::{
     AdditiveModel, MajorityVote, NaiveAggregation, ScoreLink, WeightedMajority,

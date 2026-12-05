@@ -118,13 +118,13 @@ use std::fmt;
 /// [`WeakLearner::produce`].
 /// ```
 /// use std::io::BufReader;
-/// use miniboosts::{Classifier, Sample, WeakLearner};
+/// use miniboosts::{Classifier, Features, Sample, WeakLearner};
 /// use miniboosts::{DecisionTreeBuilder, SplitBy};
 ///
 /// let csv = b"x,class\n-2,-1\n-1,-1\n1,1\n2,1\n";
-/// let sample = Sample::from_reader(BufReader::new(&csv[..]), true)
+/// let sample = Features::from_reader(BufReader::new(&csv[..]), true)
 ///     .unwrap()
-///     .set_target("class");
+///     .set_target("class").unwrap();
 ///
 /// // A decision stump that splits by the entropic impurity.
 /// let tree = DecisionTreeBuilder::new(&sample)
@@ -148,7 +148,7 @@ use std::fmt;
 /// use miniboosts::{Classifier, DecisionTreeBuilder, Sample, WeakLearner};
 ///
 /// let rows = vec![vec![0.0]; 3];
-/// let sample = Sample::from_dense(&rows, Some(&[1.0, 1.0, -1.0])).unwrap();
+/// let sample = Sample::from_dense(&rows, &[1.0, 1.0, -1.0]).unwrap();
 /// let tree = DecisionTreeBuilder::new(&sample).max_depth(2).build();
 ///
 /// // (0.75 - 0.25) / 1 = 0.5, exact with dyadic weights.
@@ -183,7 +183,7 @@ pub struct DecisionTree<'a> {
 /// ```
 /// use miniboosts::{Classifier, DecisionTreeBuilder, LeafConfidence, Sample, WeakLearner};
 ///
-/// let sample = Sample::from_dense(&[vec![0.0], vec![0.0]], Some(&[1.0, -1.0])).unwrap();
+/// let sample = Sample::from_dense(&[vec![0.0], vec![0.0]], &[1.0, -1.0]).unwrap();
 /// let dist = [0.75, 0.25];
 /// for (leaf, expected) in [(LeafConfidence::Purity, 0.5), (LeafConfidence::Sign, 1.0)] {
 ///     let tree = DecisionTreeBuilder::new(&sample).leaf_confidence(leaf).build();
@@ -506,7 +506,7 @@ mod tests {
             .collect();
         let total: f64 = u[3 * m..].iter().sum();
         let dist = u[3 * m..].iter().map(|w| w / total).collect();
-        (Sample::from_dense(&rows, Some(&y)).unwrap(), dist)
+        (Sample::from_dense(&rows, &y).unwrap(), dist)
     }
 
     #[test]
@@ -567,7 +567,7 @@ mod tests {
                 .collect();
             let total: f64 = u[3 * m..].iter().sum();
             let d: Vec<f64> = u[3 * m..].iter().map(|w| w / total).collect();
-            let sample = Sample::from_dense(&rows, Some(&y)).unwrap();
+            let sample = Sample::from_dense(&rows, &y).unwrap();
             let stump = DecisionTreeBuilder::new(&sample)
                 .max_depth(1)
                 .split_by(SplitBy::Edge)
@@ -589,7 +589,7 @@ mod tests {
     fn the_default_tree_is_unchanged_by_the_new_options() {
         let rows = vec![vec![0.0], vec![1.0], vec![2.0], vec![3.0]];
         let y = [-1.0, 1.0, -1.0, 1.0];
-        let sample = Sample::from_dense(&rows, Some(&y)).unwrap();
+        let sample = Sample::from_dense(&rows, &y).unwrap();
         let d = [0.1, 0.2, 0.3, 0.4];
         let default = DecisionTreeBuilder::new(&sample)
             .build()

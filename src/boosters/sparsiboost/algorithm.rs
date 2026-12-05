@@ -131,9 +131,9 @@ const NO_TARGET: &str = "SparsiBoost needs a target: set n_hypotheses(T), tolera
 /// let csv = b"x,y,class\n\
 ///     -2,1,-1\n-1,-2,-1\n1,-3,-1\n-3,2,-1\n0,-1,-1\n-2,-1,-1\n\
 ///     2,1,1\n1,2,1\n-1,3,1\n3,-1,1\n0,2,1\n2,2,1\n";
-/// let sample = Sample::from_reader(BufReader::new(&csv[..]), true)
+/// let sample = Features::from_reader(BufReader::new(&csv[..]), true)
 ///     .unwrap()
-///     .set_target("class");
+///     .set_target("class").unwrap();
 ///
 /// // A fixed permutation keeps the split reproducible:
 /// // rows ix[0..4] form the test set, the other 8 rows the training set.
@@ -200,9 +200,9 @@ impl<'a, H> SparsiBoost<'a, H> {
     /// # use std::io::BufReader;
     /// # use miniboosts::{Sample, prelude::*};
     /// # let csv = b"x,y,class\n-2,0,-1\n-1,1,-1\n-1,-1,-1\n1,0,1\n2,1,1\n1,-1,1\n";
-    /// # let sample = Sample::from_reader(BufReader::new(&csv[..]), true)
+    /// # let sample = Features::from_reader(BufReader::new(&csv[..]), true)
     /// #     .unwrap()
-    /// #     .set_target("class");
+    /// #     .set_target("class").unwrap();
     /// let learner = DecisionTreeBuilder::new(&sample).max_depth(1).build();
     /// let f = SparsiBoost::init(&sample).n_hypotheses(2).run(&learner);
     /// // A separating stump has edge 1, so AdaBoostV stops in round 1.
@@ -241,9 +241,9 @@ impl<'a, H> SparsiBoost<'a, H> {
     /// # use std::io::BufReader;
     /// # use miniboosts::{Sample, prelude::*};
     /// # let csv = b"x,y,class\n-2,0,-1\n-1,1,-1\n-1,-1,-1\n1,0,1\n2,1,1\n1,-1,1\n";
-    /// # let sample = Sample::from_reader(BufReader::new(&csv[..]), true)
+    /// # let sample = Features::from_reader(BufReader::new(&csv[..]), true)
     /// #     .unwrap()
-    /// #     .set_target("class");
+    /// #     .set_target("class").unwrap();
     /// use miniboosts::DecisionTreeClassifier;
     ///
     /// // m = 6, T = 2: c = ⌈lg 6 / lg 5⌉ = ⌈1.11⌉ = 2.
@@ -273,9 +273,9 @@ impl<'a, H> SparsiBoost<'a, H> {
     /// # use std::io::BufReader;
     /// # use miniboosts::{Sample, prelude::*};
     /// # let csv = b"x,y,class\n-2,0,-1\n-1,1,-1\n-1,-1,-1\n1,0,1\n2,1,1\n1,-1,1\n";
-    /// # let sample = Sample::from_reader(BufReader::new(&csv[..]), true)
+    /// # let sample = Features::from_reader(BufReader::new(&csv[..]), true)
     /// #     .unwrap()
-    /// #     .set_target("class");
+    /// #     .set_target("class").unwrap();
     /// use miniboosts::DecisionTreeClassifier;
     ///
     /// let booster = SparsiBoost::<DecisionTreeClassifier>::init(&sample).n_hypotheses(2);
@@ -305,9 +305,9 @@ impl<'a, H, B> SparsiBoost<'a, H, B> {
     /// # let csv = b"x,y,class\n\
     /// #     -2,1,-1\n-1,-2,-1\n1,-3,-1\n-3,2,-1\n0,-1,-1\n-2,-1,-1\n\
     /// #     2,1,1\n1,2,1\n-1,3,1\n3,-1,1\n0,2,1\n2,2,1\n";
-    /// # let sample = Sample::from_reader(BufReader::new(&csv[..]), true)
+    /// # let sample = Features::from_reader(BufReader::new(&csv[..]), true)
     /// #     .unwrap()
-    /// #     .set_target("class");
+    /// #     .set_target("class").unwrap();
     /// let learner = DecisionTreeBuilder::new(&sample).max_depth(1).build();
     /// // Gap 0.25 sets the AdaBoostV stage; the output keeps at most 2
     /// // hypotheses even if that moves a margin by more than 0.125.
@@ -339,9 +339,9 @@ impl<'a, H, B> SparsiBoost<'a, H, B> {
     /// # use std::io::BufReader;
     /// # use miniboosts::{Sample, prelude::*};
     /// # let csv = b"x,y,class\n-2,0,-1\n-1,1,-1\n-1,-1,-1\n1,0,1\n2,1,1\n1,-1,1\n";
-    /// # let sample = Sample::from_reader(BufReader::new(&csv[..]), true)
+    /// # let sample = Features::from_reader(BufReader::new(&csv[..]), true)
     /// #     .unwrap()
-    /// #     .set_target("class");
+    /// #     .set_target("class").unwrap();
     /// use miniboosts::DecisionTreeClassifier;
     ///
     /// let booster = SparsiBoost::<DecisionTreeClassifier>::init(&sample).tolerance(0.5);
@@ -371,9 +371,9 @@ impl<'a, H, B> SparsiBoost<'a, H, B> {
     /// # let csv = b"x,y,class\n\
     /// #     -2,1,-1\n-1,-2,-1\n1,-3,-1\n-3,2,-1\n0,-1,-1\n-2,-1,-1\n\
     /// #     2,1,1\n1,2,1\n-1,3,1\n3,-1,1\n0,2,1\n2,2,1\n";
-    /// # let sample = Sample::from_reader(BufReader::new(&csv[..]), true)
+    /// # let sample = Features::from_reader(BufReader::new(&csv[..]), true)
     /// #     .unwrap()
-    /// #     .set_target("class");
+    /// #     .set_target("class").unwrap();
     /// let learner = DecisionTreeBuilder::new(&sample).max_depth(1).build();
     /// let f = SparsiBoost::init(&sample).n_hypotheses(2).seed(7).run(&learner);
     /// let g = SparsiBoost::init(&sample).n_hypotheses(2).seed(7).run(&learner);
@@ -401,9 +401,9 @@ impl<'a, H, B> SparsiBoost<'a, H, B> {
     /// # let csv = b"x,y,class\n\
     /// #     -2,1,-1\n-1,-2,-1\n1,-3,-1\n-3,2,-1\n0,-1,-1\n-2,-1,-1\n\
     /// #     2,1,1\n1,2,1\n-1,3,1\n3,-1,1\n0,2,1\n2,2,1\n";
-    /// # let sample = Sample::from_reader(BufReader::new(&csv[..]), true)
+    /// # let sample = Features::from_reader(BufReader::new(&csv[..]), true)
     /// #     .unwrap()
-    /// #     .set_target("class");
+    /// #     .set_target("class").unwrap();
     /// let learner = DecisionTreeBuilder::new(&sample).max_depth(1).build();
     /// let mut booster = SparsiBoost::init(&sample)
     ///     .n_hypotheses(3)
@@ -500,8 +500,9 @@ where
 impl<H, B> Booster<H> for SparsiBoost<'_, H, B>
 where
     H: Classifier + Clone,
-    B: Booster<H, Output = WeightedMajority<H>>,
+    B: Booster<H, Problem = crate::Weighted<crate::Binary>, Output = WeightedMajority<H>>,
 {
+    type Problem = crate::Weighted<crate::Binary>;
     type Output = WeightedMajority<H>;
 
     fn name(&self) -> &str {
@@ -541,7 +542,7 @@ where
     fn preprocess(&mut self) {
         // Also checks that a target is set.
         let (nu, rounds) = self.planned_stage();
-        self.sample.is_valid_binary_instance();
+        self.sample.assert_both_classes();
         self.sparsification_error = None;
         if let Some(configure) = self.configure {
             self.first = configure(self.sample, nu, rounds);
@@ -581,6 +582,8 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[allow(unused_imports)]
+    use crate::Features;
     use crate::{DecisionTreeBuilder, DecisionTreeClassifier};
     use std::io::BufReader;
 
@@ -589,9 +592,10 @@ mod tests {
         let csv = b"x,y,class\n\
             -2,1,-1\n-1,-2,-1\n1,-3,-1\n-3,2,-1\n0,-1,-1\n-2,-1,-1\n\
             2,1,1\n1,2,1\n-1,3,1\n3,-1,1\n0,2,1\n2,2,1\n";
-        Sample::from_reader(BufReader::new(&csv[..]), true)
+        Features::from_reader(BufReader::new(&csv[..]), true)
             .unwrap()
             .set_target("class")
+            .unwrap()
     }
 
     /// `‖U w - U w'‖_∞` computed from the two ensembles' margins directly.

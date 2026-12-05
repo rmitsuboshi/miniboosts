@@ -11,7 +11,7 @@
 //!
 //! let rows: Vec<Vec<f64>> = (0..6).map(|i| vec![i as f64]).collect();
 //! let y = [0.0, 0.0, 0.0, 2.0, 2.0, 2.0];
-//! let sample = Sample::from_dense(&rows, Some(&y)).unwrap();
+//! let sample = Sample::from_dense(&rows, &y).unwrap();
 //!
 //! let tree = RegressionTreeBuilder::new(&sample).max_depth(1).build();
 //! let h = tree.produce(&sample, &[1.0 / 6.0; 6]);
@@ -19,7 +19,7 @@
 //! ```
 use crate::core::binning::{BinIndex, Bins};
 use crate::core::tree::{LeftRight, Splitter};
-use crate::core::{Feature, Regressor, Sample, WeakLearner};
+use crate::core::{Feature, Features, Regressor, Sample, WeakLearner};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -42,7 +42,7 @@ pub const DEFAULT_MAX_DEPTH: usize = 3;
 /// See the [module documentation](self).
 #[derive(Debug)]
 pub struct RegressionTreeBuilder<'a> {
-    sample: &'a Sample,
+    sample: &'a Features,
     max_depth: usize,
     n_bins: Option<usize>,
 }
@@ -52,7 +52,7 @@ impl<'a> RegressionTreeBuilder<'a> {
     ///
     /// # Examples
     /// See the [module documentation](self).
-    pub fn new(sample: &'a Sample) -> Self {
+    pub fn new(sample: &'a Features) -> Self {
         Self {
             sample,
             max_depth: DEFAULT_MAX_DEPTH,
@@ -86,7 +86,7 @@ impl<'a> RegressionTreeBuilder<'a> {
     /// use miniboosts::weak_learners::tree::regression_tree::RegressionTreeBuilder;
     ///
     /// let rows: Vec<Vec<f64>> = (0..4).map(|i| vec![i as f64]).collect();
-    /// let sample = Sample::from_dense(&rows, Some(&[0.0, 0.0, 1.0, 1.0])).unwrap();
+    /// let sample = Sample::from_dense(&rows, &[0.0, 0.0, 1.0, 1.0]).unwrap();
     /// // A single bin admits no split: the tree is the weighted mean.
     /// let tree = RegressionTreeBuilder::new(&sample).n_bins(1).build();
     /// assert_eq!(tree.produce(&sample, &[0.25; 4]).predict(&sample, 0), 0.5);
@@ -224,7 +224,7 @@ impl Moments {
 impl RegressionTree {
     fn grow(
         &self,
-        sample: &Sample,
+        sample: &Sample<crate::Real>,
         dist: &[f64],
         indices: Vec<usize>,
         depth: usize,
@@ -321,7 +321,7 @@ impl RegressionTree {
     }
 }
 
-impl WeakLearner for RegressionTree {
+impl WeakLearner<crate::Weighted<crate::Real>> for RegressionTree {
     type Hypothesis = RegressionTreeRegressor;
 
     fn name(&self) -> &str {
@@ -343,7 +343,7 @@ impl WeakLearner for RegressionTree {
     /// Panics if the sample has no targets, a target is not finite, or
     /// `dist` has the wrong length, a negative or non-finite entry, or no
     /// positive entry.
-    fn produce(&self, sample: &Sample, dist: &[f64]) -> Self::Hypothesis {
+    fn produce(&self, sample: &Sample<crate::Real>, dist: &[f64]) -> Self::Hypothesis {
         let n_examples = sample.shape().0;
         let target = sample.target();
         assert_eq!(target.len(), n_examples, "the sample needs targets");
@@ -397,7 +397,7 @@ pub struct RegressionTreeRegressor {
 impl RegNode {
     /// Writes the value of every row in `rows` to `out[row]`, looking each
     /// feature up once per node instead of once per row.
-    fn predict_rows(&self, sample: &Sample, rows: Vec<usize>, out: &mut [f64]) {
+    fn predict_rows(&self, sample: &Features, rows: Vec<usize>, out: &mut [f64]) {
         match self {
             Self::Branch { rule, left, right } => {
                 // Same rule as `Splitter::split`: NaN goes right.
@@ -415,7 +415,7 @@ impl RegNode {
 }
 
 impl Regressor for RegressionTreeRegressor {
-    fn predict(&self, sample: &Sample, row: usize) -> f64 {
+    fn predict(&self, sample: &Features, row: usize) -> f64 {
         let mut node = &self.root;
         loop {
             match node {
@@ -432,7 +432,7 @@ impl Regressor for RegressionTreeRegressor {
 
     /// Same values as [`Regressor::predict`] row by row, sending all rows
     /// down the tree together.
-    fn predict_all(&self, sample: &Sample) -> Vec<f64> {
+    fn predict_all(&self, sample: &Features) -> Vec<f64> {
         let n_sample = sample.shape().0;
         let mut out = vec![0.0; n_sample];
         self.root
@@ -452,7 +452,7 @@ mod tests {
         let z = [1.0, 3.0, 2.0, 8.0, 7.0];
         let d = [0.1, 0.3, 0.2, 0.25, 0.15];
         let rows: Vec<Vec<f64>> = xs.iter().map(|x| vec![*x]).collect();
-        let sample = Sample::from_dense(&rows, Some(&z)).unwrap();
+        let sample = Sample::from_dense(&rows, &z).unwrap();
         let h = RegressionTreeBuilder::new(&sample)
             .max_depth(1)
             .build()
@@ -479,14 +479,14 @@ mod tests {
         let xs = [-3.0, -2.0, -1.0, 1.0, 2.0, 3.0];
         let z = [0.0, 0.0, 0.0, 0.0, 0.0, 10.0];
         let rows: Vec<Vec<f64>> = xs.iter().map(|x| vec![*x]).collect();
-        let sample = Sample::from_dense(&rows, Some(&z)).unwrap();
+        let sample = Sample::from_dense(&rows, &z).unwrap();
         let h = RegressionTreeBuilder::new(&sample)
             .max_depth(1)
             .build()
             .produce(&sample, &[1.0 / 6.0; 6]);
         assert_eq!(h.predict_all(&sample), z.to_vec());
         // The threshold is the midpoint between the two values.
-        let at = |x: f64| h.predict(&Sample::from_dense(&[vec![x]], None).unwrap(), 0);
+        let at = |x: f64| h.predict(&Features::from_dense(&[vec![x]]).unwrap(), 0);
         assert_eq!((at(2.49), at(2.5)), (0.0, 10.0));
     }
 
@@ -497,7 +497,7 @@ mod tests {
         let a = 1.0_f64;
         let b = f64::from_bits(a.to_bits() + 1);
         let rows = vec![vec![a], vec![b]];
-        let sample = Sample::from_dense(&rows, Some(&[0.0, 1.0])).unwrap();
+        let sample = Sample::from_dense(&rows, &[0.0, 1.0]).unwrap();
         let h = RegressionTreeBuilder::new(&sample)
             .max_depth(1)
             .build()
@@ -508,7 +508,7 @@ mod tests {
     #[test]
     fn leaves_are_weighted_means_and_zero_weights_are_ignored() {
         let rows: Vec<Vec<f64>> = (0..4).map(|i| vec![f64::from(i)]).collect();
-        let sample = Sample::from_dense(&rows, Some(&[1.0, 3.0, 10.0, 100.0])).unwrap();
+        let sample = Sample::from_dense(&rows, &[1.0, 3.0, 10.0, 100.0]).unwrap();
         let tree = RegressionTreeBuilder::new(&sample).max_depth(0).build();
         // Weight 0 on the last example: mean (1·1 + 1·3 + 2·10) / 4 = 6.
         let h = tree.produce(&sample, &[0.25, 0.25, 0.5, 0.0]);
@@ -521,7 +521,7 @@ mod tests {
         // decrease of the squared error), then each half.
         let rows: Vec<Vec<f64>> = (0..8).map(|i| vec![f64::from(i)]).collect();
         let z = vec![0.0, 0.0, 1.0, 1.0, 5.0, 5.0, 9.0, 9.0];
-        let sample = Sample::from_dense(&rows, Some(&z)).unwrap();
+        let sample = Sample::from_dense(&rows, &z).unwrap();
         let h = RegressionTreeBuilder::new(&sample)
             .max_depth(2)
             .build()
@@ -532,12 +532,15 @@ mod tests {
     #[test]
     fn invalid_inputs_panic() {
         let rows = vec![vec![0.0], vec![1.0]];
-        let sample = Sample::from_dense(&rows, Some(&[0.0, 1.0])).unwrap();
+        let sample = Sample::from_dense(&rows, &[0.0, 1.0]).unwrap();
         let tree = RegressionTreeBuilder::new(&sample).build();
         for d in [vec![0.0, 0.0], vec![-1.0, 1.0], vec![0.5]] {
             assert!(std::panic::catch_unwind(|| tree.produce(&sample, &d)).is_err());
         }
-        let bad = sample.with_target(vec![f64::NAN, 1.0]);
-        assert!(std::panic::catch_unwind(|| tree.produce(&bad, &[0.5, 0.5])).is_err());
+        // Non-finite targets cannot even be made into a sample.
+        assert!(
+            std::panic::catch_unwind(|| sample.with_target::<crate::Real>(vec![f64::NAN, 1.0]))
+                .is_err()
+        );
     }
 }
