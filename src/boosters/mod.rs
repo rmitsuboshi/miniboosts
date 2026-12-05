@@ -12,3 +12,4 @@
 //! All boosters are also exported at the crate root and in the prelude.
 
 pub mod binary;
+pub(crate) mod line_search;

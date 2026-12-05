@@ -1,16 +1,12 @@
 //! Implementation of gradient boosting (Friedman, 2001) for binary
 //! classification as [`GradientBoosting`].
 //! See the [`GradientBoosting`] struct for details and an example.
+use crate::boosters::line_search::{NO_MINIMIZER, bisect};
 use crate::core::CurrentHypothesis;
 use crate::core::{Booster, Regressor, Sample, WeakLearner};
 use crate::hypotheses::{AdditiveModel, ScoreLink};
 
 use std::ops::ControlFlow;
-
-/// [`GradientBoosting::numerical_stop_reason`] when the line search has no
-/// minimizer.
-const NO_MINIMIZER: &str =
-    "the line search has no minimizer: the loss decreases for every step size along h";
 
 /// The loss `L(y, F)` minimized by [`GradientBoosting`], for labels
 /// `y ∈ {-1, +1}`.
@@ -292,28 +288,7 @@ impl<'a, H> GradientBoosting<'a, H> {
         {
             return Err(NO_MINIMIZER);
         }
-        let (mut lo, mut hi) = (0.0, direction);
-        let mut steps = 0;
-        while derivative(hi) * direction < 0.0 {
-            lo = hi;
-            hi *= 2.0;
-            steps += 1;
-            if steps > 1100 || !hi.is_finite() {
-                return Err(NO_MINIMIZER);
-            }
-        }
-        for _ in 0..200 {
-            let mid = f64::midpoint(lo, hi);
-            if mid == lo || mid == hi {
-                break;
-            }
-            if derivative(mid) * direction < 0.0 {
-                lo = mid;
-            } else {
-                hi = mid;
-            }
-        }
-        Ok(f64::midpoint(lo, hi))
+        bisect(derivative, direction)
     }
 
     /// The training loss `(1/m) Σ_i L(y_i, F(x_i))` of the current scores.
