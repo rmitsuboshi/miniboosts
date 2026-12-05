@@ -7,6 +7,11 @@
 //! change in an algorithm, not in its types. Regenerate them only for an
 //! intended numerical change, with
 //! `MINIBOOSTS_BLESS=1 cargo test --release --test golden`.
+//!
+//! The values pass through `f64::exp`, `ln` and friends, which come from the
+//! platform's libm, so their last bits differ between operating systems. The
+//! fixtures were recorded on `aarch64-apple-darwin` and the tests run only
+//! there (CI's `macos-latest` runner); elsewhere they are ignored.
 use miniboosts::prelude::*;
 use miniboosts::{Classifier, Regressor, Sample};
 use serde_json::{Value, json};
@@ -84,6 +89,10 @@ fn regression_tree(train: &Sample) -> miniboosts::RegressionTree {
 
 macro_rules! booster_case {
     ($name:ident, $booster:expr) => {
+        #[cfg_attr(
+            not(all(target_arch = "aarch64", target_os = "macos")),
+            ignore = "fixtures are bit patterns recorded on aarch64-apple-darwin"
+        )]
         #[test]
         fn $name() {
             let (train, eval) = data();
@@ -128,6 +137,10 @@ booster_case!(larsen_ritzert, |s| LarsenRitzert::init(s)
     .max_subsamples(9)
     .booster(|part, w| AdaBoost::init(part).force_quit_at(8).run(w)));
 
+#[cfg_attr(
+    not(all(target_arch = "aarch64", target_os = "macos")),
+    ignore = "fixtures are bit patterns recorded on aarch64-apple-darwin"
+)]
 #[test]
 fn logitboost() {
     let (train, eval) = data();
@@ -146,16 +159,28 @@ fn gbm(case: &str, loss: GbmLoss) {
     check_classifier(case, &f, &eval);
 }
 
+#[cfg_attr(
+    not(all(target_arch = "aarch64", target_os = "macos")),
+    ignore = "fixtures are bit patterns recorded on aarch64-apple-darwin"
+)]
 #[test]
 fn gbm_logistic() {
     gbm("gbm_logistic", GbmLoss::Logistic);
 }
 
+#[cfg_attr(
+    not(all(target_arch = "aarch64", target_os = "macos")),
+    ignore = "fixtures are bit patterns recorded on aarch64-apple-darwin"
+)]
 #[test]
 fn gbm_exponential() {
     gbm("gbm_exponential", GbmLoss::Exponential);
 }
 
+#[cfg_attr(
+    not(all(target_arch = "aarch64", target_os = "macos")),
+    ignore = "fixtures are bit patterns recorded on aarch64-apple-darwin"
+)]
 #[test]
 fn gbm_squared() {
     gbm("gbm_squared", GbmLoss::Squared);
@@ -170,18 +195,30 @@ where
     check_classifier(case, &f, eval);
 }
 
+#[cfg_attr(
+    not(all(target_arch = "aarch64", target_os = "macos")),
+    ignore = "fixtures are bit patterns recorded on aarch64-apple-darwin"
+)]
 #[test]
 fn ada_naive_bayes() {
     let (train, eval) = data();
     ada("ada_naive_bayes", &train, &eval, &NaiveBayes::new());
 }
 
+#[cfg_attr(
+    not(all(target_arch = "aarch64", target_os = "macos")),
+    ignore = "fixtures are bit patterns recorded on aarch64-apple-darwin"
+)]
 #[test]
 fn ada_bounded_linear() {
     let (train, eval) = data();
     ada("ada_bounded_linear", &train, &eval, &BoundedLinear::new());
 }
 
+#[cfg_attr(
+    not(all(target_arch = "aarch64", target_os = "macos")),
+    ignore = "fixtures are bit patterns recorded on aarch64-apple-darwin"
+)]
 #[test]
 fn ada_logistic_regression() {
     let (train, eval) = data();
@@ -189,6 +226,10 @@ fn ada_logistic_regression() {
     ada("ada_logistic_regression", &train, &eval, &learner);
 }
 
+#[cfg_attr(
+    not(all(target_arch = "aarch64", target_os = "macos")),
+    ignore = "fixtures are bit patterns recorded on aarch64-apple-darwin"
+)]
 #[test]
 fn ada_rbf() {
     let (train, eval) = data();
@@ -199,6 +240,10 @@ fn ada_rbf() {
     ada("ada_rbf", &train, &eval, &learner);
 }
 
+#[cfg_attr(
+    not(all(target_arch = "aarch64", target_os = "macos")),
+    ignore = "fixtures are bit patterns recorded on aarch64-apple-darwin"
+)]
 #[test]
 fn ada_two_layer_network() {
     let (train, eval) = data();
@@ -206,6 +251,10 @@ fn ada_two_layer_network() {
     ada("ada_two_layer_network", &train, &eval, &learner);
 }
 
+#[cfg_attr(
+    not(all(target_arch = "aarch64", target_os = "macos")),
+    ignore = "fixtures are bit patterns recorded on aarch64-apple-darwin"
+)]
 #[test]
 fn ada_union() {
     let (train, eval) = data();
@@ -215,6 +264,10 @@ fn ada_union() {
     ada("ada_union", &train, &eval, &learner);
 }
 
+#[cfg_attr(
+    not(all(target_arch = "aarch64", target_os = "macos")),
+    ignore = "fixtures are bit patterns recorded on aarch64-apple-darwin"
+)]
 #[test]
 fn ada_boosted_learner() {
     let (train, eval) = data();
@@ -226,6 +279,10 @@ fn ada_boosted_learner() {
     ada("ada_boosted_learner", &train, &eval, &learner);
 }
 
+#[cfg_attr(
+    not(all(target_arch = "aarch64", target_os = "macos")),
+    ignore = "fixtures are bit patterns recorded on aarch64-apple-darwin"
+)]
 #[test]
 fn regression_tree_alone() {
     let (train, eval) = data();
