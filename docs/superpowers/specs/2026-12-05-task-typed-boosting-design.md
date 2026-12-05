@@ -359,6 +359,38 @@ paths such as `miniboosts::boosters::adaboost` change to
 3. **Ranking.** `Sample<Ranking>`, `Pairwise`, RankBoost. Separate design
    review before implementation.
 
+## Web demo
+
+The demo is for understanding one algorithm at a time, not for comparing
+algorithms. It runs entirely in the visitor's browser (single-threaded wasm)
+and stays light; a comparison mode was considered and dropped for that reason.
+
+- **Tabs by task.** Binary, Multi-class, Regression, Ranking. A tab is added
+  together with the library phase that brings its task (e.g. the Multi-class
+  tab with SAMME / AdaBoost.M1 in phase 2); a task with no algorithm yet has
+  no tab.
+- **Built on today's Binary page.** The round slider, play button, loss
+  chart, weight display and the existing controls are shared by every tab. A
+  tab supplies only its board drawing, its point input, its presets, and its
+  chart metric:
+
+  | Tab | Points | Board | Chart |
+  |---|---|---|---|
+  | Binary | 2-D, ±1 (today) | confidence-shaded regions (today) | error |
+  | Multi-class | 2-D, K = 3–5 colors | argmax-colored regions, shade by margin | error |
+  | Regression | 1-D, click places (x, y) | predicted curve, residual bars | MSE |
+  | Ranking | 2-D, graded relevance | score contours, misordered pairs | AUC / pairwise loss |
+
+- **Every tab can save** what the Binary tab saves today (the animated GIF of
+  board and chart).
+- **Every tab has presets**, like the Binary example data.
+- **Priorities:** readable, light, correct. Algorithm menus stay wired by
+  hand in `index.html` / `main.js`; generating them from Rust metadata is
+  deferred until hand wiring becomes a burden.
+- The Regression tab needs a regression booster on `Sample<Real>`; today's
+  `GradientBoosting` trains on ±1 labels, so it is not one. That booster is
+  not yet scheduled in a phase.
+
 ## Decided by the user
 
 - Approach 1 (typed samples + problem types).
@@ -368,6 +400,9 @@ paths such as `miniboosts::boosters::adaboost` change to
 - Minimal implementation burden for new boosters and weak learners.
 - Work on a branch.
 - `{0, 1}` labels are rejected by `Sample<Binary>`, and a mapping to ±1 is provided.
+- Web demo: understanding only (no comparison mode), light, built on the
+  Binary page, one tab per task, save and presets on every tab.
+- Decide on pushing only after checking locally.
 
 ## My calls (correct if wrong)
 
