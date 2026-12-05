@@ -1,6 +1,6 @@
 use colored::Colorize;
 
-use crate::core::{Booster, Classifier, Sample, WeakLearner};
+use crate::core::{Binary, Booster, Label, Sample, WeakLearner};
 use crate::logging::objective::LoggingObjective;
 
 use std::fs::File;
@@ -20,19 +20,21 @@ const HEADER: &str = "ObjectiveValue,TrainLoss,TestLoss,Time\n";
 ///
 /// Construct it with [`LoggerBuilder`](crate::LoggerBuilder) or
 /// [`Logger::new`], then call [`run`](Self::run). Type parameters: `B`
-/// booster, `W` weak learner, `F` [`LoggingObjective`], and `G` loss function
-/// `Fn(&Sample, &S) -> f64`, where `S` is the booster's
-/// [`CurrentHypothesis::Output`].
+/// booster, `W` weak learner, `F` [`LoggingObjective<L, S>`](LoggingObjective),
+/// `G` loss function `Fn(&Sample<L>, &S) -> f64`, and `L` the label type of
+/// the train and test samples ([`Binary`] by default), where `S` is the
+/// booster's [`CurrentHypothesis::Output`]. Any booster can be logged,
+/// whatever problem it poses its weak learner.
 ///
 /// See the crate-level documentation ("Logging learning curves") for the CSV
 /// format and timing semantics.
-pub struct Logger<'a, B, W, F, G> {
+pub struct Logger<'a, B, W, F, G, L: Label = Binary> {
     pub(super) booster: B,
     pub(super) weak_learner: W,
     pub(super) objective_func: F,
     pub(super) loss_func: G,
-    pub(super) train: &'a Sample,
-    pub(super) test: &'a Sample,
+    pub(super) train: &'a Sample<L>,
+    pub(super) test: &'a Sample<L>,
     pub(super) time_limit: u128,
     pub(super) round: usize,
     pub(super) max_iterations: usize,
@@ -40,7 +42,7 @@ pub struct Logger<'a, B, W, F, G> {
 
 /// The objective and loss functions are usually closures, which have no
 /// `Debug` output, so they are omitted.
-impl<B, W, F, G> std::fmt::Debug for Logger<'_, B, W, F, G>
+impl<B, W, F, G, L: Label> std::fmt::Debug for Logger<'_, B, W, F, G, L>
 where
     B: std::fmt::Debug,
     W: std::fmt::Debug,
@@ -58,7 +60,7 @@ where
     }
 }
 
-impl<'a, B, W, F, G> Logger<'a, B, W, F, G> {
+impl<'a, B, W, F, G, L: Label> Logger<'a, B, W, F, G, L> {
     /// Creates a logger with no time limit, no iteration limit, and a print
     /// interval of `100`.
     /// # Examples
@@ -104,8 +106,8 @@ impl<'a, B, W, F, G> Logger<'a, B, W, F, G> {
         weak_learner: W,
         objective_func: F,
         loss_func: G,
-        train: &'a Sample,
-        test: &'a Sample,
+        train: &'a Sample<L>,
+        test: &'a Sample<L>,
     ) -> Self {
         Self {
             booster,
@@ -121,16 +123,9 @@ impl<'a, B, W, F, G> Logger<'a, B, W, F, G> {
     }
 }
 
-impl<H, B, W, F, G, O, S> Logger<'_, B, W, F, G>
-where
-    B: Booster<H, Problem = crate::Weighted<crate::Binary>, Output = O>
-        + CurrentHypothesis<Output = S>,
-    O: Classifier,
-    S: Classifier,
-    W: WeakLearner<Hypothesis = H>,
-    F: LoggingObjective,
-    G: Fn(&Sample, &S) -> f64,
-{
+// The bounds sit on the methods that need them: on an impl, `H` would be
+// constrained only through `B::Problem`, which itself depends on `H`.
+impl<B, W, F, G, L: Label> Logger<'_, B, W, F, G, L> {
     /// Limit the number of boosting steps. The final step is logged before stopping.
     /// Defaults to no practical limit; algorithm and time limits still apply.
     ///
@@ -351,7 +346,13 @@ where
     }
 
     /// Print current settings in a rounded panel.
-    fn print_stats(&self) {
+    fn print_stats<H>(&self)
+    where
+        B: Booster<H> + CurrentHypothesis,
+        W: WeakLearner<B::Problem, Hypothesis = H>,
+        F: LoggingObjective<L, <B as CurrentHypothesis>::Output>,
+        G: Fn(&Sample<L>, &<B as CurrentHypothesis>::Output) -> f64,
+    {
         let limit = if self.time_limit == u128::MAX {
             "Unlimited".into()
         } else {
@@ -534,15 +535,30 @@ where
     /// assert!((0.0..=1.0).contains(&accuracy));
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
-    pub fn run<P: AsRef<Path>>(&mut self, filename: P) -> std::io::Result<O> {
+    pub fn run<H, P: AsRef<Path>>(
+        &mut self,
+        filename: P,
+    ) -> std::io::Result<<B as Booster<H>>::Output>
+    where
+        B: Booster<H> + CurrentHypothesis,
+        W: WeakLearner<B::Problem, Hypothesis = H>,
+        F: LoggingObjective<L, <B as CurrentHypothesis>::Output>,
+        G: Fn(&Sample<L>, &<B as CurrentHypothesis>::Output) -> f64,
+    {
         self.run_with_clock(filename, Instant::now)
     }
 
-    fn run_with_clock<P: AsRef<Path>>(
+    fn run_with_clock<H, P: AsRef<Path>>(
         &mut self,
         filename: P,
         mut clock: impl FnMut() -> Instant,
-    ) -> std::io::Result<O> {
+    ) -> std::io::Result<<B as Booster<H>>::Output>
+    where
+        B: Booster<H> + CurrentHypothesis,
+        W: WeakLearner<B::Problem, Hypothesis = H>,
+        F: LoggingObjective<L, <B as CurrentHypothesis>::Output>,
+        G: Fn(&Sample<L>, &<B as CurrentHypothesis>::Output) -> f64,
+    {
         // Open file
         let mut file = File::create(filename)?;
 
@@ -552,7 +568,7 @@ where
         // ---------------------------------------------------------------------
         // Pre-processing
         self.booster.preprocess();
-        self.print_stats();
+        self.print_stats::<H>();
 
         // Cumulative time
         let mut elapsed = Duration::ZERO;
@@ -655,6 +671,7 @@ pub use crate::core::CurrentHypothesis;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Classifier;
     #[allow(unused_imports)]
     use crate::Features;
     use crate::logging::LoggingSoftMarginObjective;
@@ -770,5 +787,81 @@ mod tests {
         // A directory is not a writable CSV file: propagate the error before training.
         assert!(logger.run(std::env::temp_dir()).is_err());
         assert_eq!(logger.booster.0, 2);
+    }
+
+    // A booster whose output only implements `Regressor`, on real targets.
+    struct Mean;
+    impl crate::Regressor for Mean {
+        fn predict(&self, _: &Features, _: usize) -> f64 {
+            0.5
+        }
+    }
+    struct MeanLearner;
+    impl WeakLearner<crate::Weighted<crate::Real>> for MeanLearner {
+        type Hypothesis = Mean;
+        fn produce(&self, _: &Sample<crate::Real>, _: &[f64]) -> Mean {
+            Mean
+        }
+    }
+    struct RealSteps;
+    impl Booster<Mean> for RealSteps {
+        type Problem = crate::Weighted<crate::Real>;
+        type Output = Mean;
+        fn preprocess(&mut self) {}
+        fn boost<W: WeakLearner<Self::Problem, Hypothesis = Mean>>(
+            &mut self,
+            _: &W,
+            _: usize,
+        ) -> ControlFlow<usize> {
+            ControlFlow::Continue(())
+        }
+        fn postprocess(&mut self) -> Mean {
+            Mean
+        }
+    }
+    impl CurrentHypothesis for RealSteps {
+        type Output = Mean;
+        fn current_hypothesis(&self) -> Mean {
+            Mean
+        }
+    }
+    struct SquaredError;
+    impl LoggingObjective<crate::Real, Mean> for SquaredError {
+        fn name(&self) -> String {
+            "Squared error".into()
+        }
+        fn objective_value(&self, sample: &Sample<crate::Real>, f: &Mean) -> f64 {
+            use crate::Regressor;
+            let m = sample.shape().0;
+            let target: &[f64] = sample.target();
+            (0..m)
+                .map(|i| (f.predict(sample, i) - target[i]).powi(2))
+                .sum::<f64>()
+                / m as f64
+        }
+    }
+
+    #[test]
+    fn logs_a_regressor_on_real_targets() {
+        let sample =
+            Sample::<crate::Real>::from_dense(&[vec![0.0], vec![1.0]], &[0.0, 1.0]).unwrap();
+        let mut logger = Logger::new(
+            RealSteps,
+            MeanLearner,
+            SquaredError,
+            |_: &Sample<crate::Real>, _: &Mean| 0.0,
+            &sample,
+            &sample,
+        )
+        .max_iterations(3)
+        .print_every(usize::MAX);
+        let path = std::env::temp_dir().join(format!("miniboosts-real-{}.csv", std::process::id()));
+        let now = Instant::now();
+        logger.run_with_clock(&path, || now).unwrap();
+        let csv = std::fs::read_to_string(&path).unwrap();
+        std::fs::remove_file(path).unwrap();
+        let rows: Vec<_> = csv.lines().collect();
+        assert_eq!(rows[0], HEADER.trim());
+        assert_eq!(rows[1..], ["0.25,0,0,0"; 3]);
     }
 }
