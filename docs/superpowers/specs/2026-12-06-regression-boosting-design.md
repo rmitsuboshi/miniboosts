@@ -125,6 +125,15 @@ Built on the Binary page (one tab bar; shared slider, play, chart, GIF save).
 - Presets: e.g. sine, step, linear + noise, outliers, heteroscedastic.
 - Algorithms: AdaBoost.R2, GBM (squared / absolute / Huber, shrinkage,
   subsample); weak learner: regression tree (depth).
+- *Rulings during implementation:* frames start at round 1 as in the
+  Binary tab (no frame for GBM's constant `F_0`), thinned to the same caps.
+  Point size shows AdaBoost.R2's distribution `p` at the start of the round
+  (the weak learner sees a bootstrap draw from it, which is noisy) and, for
+  gradient boosting, the weights passed to the weak learner (the subsample).
+  Snapshots are rebuilt on cached tree predictions and evaluated by the
+  model's own `predict_all`, so the curves equal the model's predictions bit
+  for bit (tested). The wasm entry is `train_regression` in
+  `web/src/regression.rs`.
 
 ## Verification
 

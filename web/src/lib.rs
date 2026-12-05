@@ -26,6 +26,8 @@ const CURVE_CAP: usize = 200;
 const FRAME_CAP: usize = 60;
 use wasm_bindgen::prelude::*;
 
+mod regression;
+
 /// Result of one training run.
 #[wasm_bindgen]
 pub struct Fit {
