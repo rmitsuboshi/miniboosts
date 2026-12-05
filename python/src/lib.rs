@@ -21,6 +21,7 @@ use std::{
 
 type Scores = Arc<RwLock<Vec<Vec<f64>>>>;
 type BoxedClassifier = Box<dyn Classifier + Send + Sync>;
+type BoxedRegressor = Box<dyn Regressor + Send + Sync>;
 
 // `BrownBoost::numerical_stop_reason` when a weak hypothesis has correlation
 // at most `ν` (Freund 2001, Eq. 5 has only the solution α = t = 0). This is a
@@ -1251,9 +1252,184 @@ fn fit_regression_tree(
     Ok(NativeRegressor { model, n_features })
 }
 
+/// A regression ensemble over weak predictions supplied by Python.
+#[pyclass]
+struct RegressionModel {
+    model: BoxedRegressor,
+    scores: Scores,
+    count: usize,
+    #[pyo3(get)]
+    n_iterations: usize,
+    #[pyo3(get)]
+    stop_reason: String,
+    #[pyo3(get)]
+    intercept: Option<f64>,
+    #[pyo3(get)]
+    coefficients: Option<Vec<f64>>,
+    #[pyo3(get)]
+    weights: Option<Vec<f64>>,
+}
+#[pymethods]
+impl RegressionModel {
+    fn predict(&mut self, predictions: Vec<Vec<f64>>, n_rows: usize) -> PyResult<Vec<f64>> {
+        if n_rows == 0 || predictions.len() != self.count {
+            return Err(PyValueError::new_err(
+                "prediction matrix has incorrect dimensions",
+            ));
+        }
+        for values in &predictions {
+            validate_values(values, n_rows, false)?;
+        }
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            *self.scores.write().expect("confidence cache poisoned") = predictions;
+            self.model.predict_all(&Features::dummy(n_rows))
+        }))
+        .map_err(panic_error)?;
+        if result.iter().any(|v| !v.is_finite()) {
+            return Err(PyRuntimeError::new_err(
+                "ensemble produced a non-finite prediction",
+            ));
+        }
+        Ok(result)
+    }
+}
+
+/// Fitted regression model, its stop reason, and its diagnostics.
+type FittedRegression = (BoxedRegressor, &'static str, Diagnostics, Option<Vec<f64>>);
+
+#[pyfunction]
+#[pyo3(signature = (
+    algorithm, y, callback, max_iterations, loss="squared", alpha=0.9, shrinkage=1.0,
+    subsample=1.0, seed=0,
+))]
+#[allow(clippy::too_many_arguments)]
+fn train_regression(
+    algorithm: &str,
+    y: Vec<f64>,
+    callback: Py<PyAny>,
+    max_iterations: usize,
+    loss: &str,
+    alpha: f64,
+    shrinkage: f64,
+    subsample: f64,
+    seed: u64,
+) -> PyResult<RegressionModel> {
+    if y.is_empty() || y.iter().any(|v| !v.is_finite()) {
+        return Err(PyValueError::new_err(
+            "target must be finite and have at least one value",
+        ));
+    }
+    if max_iterations == 0 {
+        return Err(PyValueError::new_err("max_iterations must be positive"));
+    }
+    if !(shrinkage > 0.0 && shrinkage <= 1.0) {
+        return Err(PyValueError::new_err("shrinkage must lie in (0, 1]"));
+    }
+    if !(subsample > 0.0 && subsample <= 1.0) {
+        return Err(PyValueError::new_err("subsample must lie in (0, 1]"));
+    }
+    let sample = Features::dummy(y.len())
+        .with_labels::<Real>(y)
+        .map_err(PyValueError::new_err)?;
+    enum Kind {
+        Gbm(RegressionLoss),
+        R2(R2Loss),
+    }
+    let kind = match (algorithm, loss) {
+        ("gradient_boosting", "squared") => Kind::Gbm(RegressionLoss::Squared),
+        ("gradient_boosting", "absolute") => Kind::Gbm(RegressionLoss::Absolute),
+        ("gradient_boosting", "huber") => {
+            if !(alpha > 0.0 && alpha <= 1.0) {
+                return Err(PyValueError::new_err("alpha must lie in (0, 1]"));
+            }
+            Kind::Gbm(RegressionLoss::Huber { alpha })
+        }
+        ("adaboost_r2", "linear") => Kind::R2(R2Loss::Linear),
+        ("adaboost_r2", "square") => Kind::R2(R2Loss::Square),
+        ("adaboost_r2", "exponential") => Kind::R2(R2Loss::Exponential),
+        ("gradient_boosting" | "adaboost_r2", _) => {
+            return Err(PyValueError::new_err("unknown loss"));
+        }
+        _ => return Err(PyValueError::new_err("unknown regression algorithm")),
+    };
+    let learner = CallbackLearner {
+        callback,
+        scores: Arc::new(RwLock::new(Vec::new())),
+        error: RefCell::new(None),
+        round: Cell::new(0),
+        bounded: false,
+    };
+    let result = catch_unwind(AssertUnwindSafe(|| -> PyResult<FittedRegression> {
+        let n = max_iterations;
+        match kind {
+            Kind::Gbm(loss) => {
+                let mut b = GradientBoostingRegression::init(&sample)
+                    .loss(loss)
+                    .shrinkage(shrinkage)
+                    .subsample(subsample)
+                    .seed(seed)
+                    .force_quit_at(n);
+                let mut stop = stop_name(boost_loop(&mut b, &learner, n));
+                if let Some(reason) = b.numerical_stop_reason() {
+                    if reason.contains("zero") {
+                        stop = "zero_hypothesis";
+                    } else {
+                        return Err(PyRuntimeError::new_err(format!(
+                            "gradient boosting: {reason}"
+                        )));
+                    }
+                }
+                let f = b.postprocess();
+                let diagnostics = Diagnostics {
+                    intercept: Some(f.intercept),
+                    coefficients: Some(f.coefficients.clone()),
+                    ..Diagnostics::default()
+                };
+                Ok((Box::new(f), stop, diagnostics, None))
+            }
+            Kind::R2(loss) => {
+                let mut b = AdaBoostR2::init(&sample)
+                    .loss(loss)
+                    .seed(seed)
+                    .force_quit_at(n);
+                let mut stop = stop_name(boost_loop(&mut b, &learner, n));
+                stop = match b.stop_reason() {
+                    None => stop,
+                    Some(r) if r.contains("zero loss") => "zero_loss",
+                    Some(r) if r.contains("first") => "first_round_weak",
+                    Some(_) => "average_loss_half",
+                };
+                let f = b.postprocess();
+                let weights = Some(f.weights.clone());
+                Ok((Box::new(f), stop, Diagnostics::default(), weights))
+            }
+        }
+    }));
+    if let Some(error) = learner.error.into_inner() {
+        return Err(error);
+    }
+    let (model, stop_reason, diagnostics, weights) = result.map_err(panic_error)??;
+    let count = learner
+        .scores
+        .read()
+        .expect("confidence cache poisoned")
+        .len();
+    Ok(RegressionModel {
+        model,
+        scores: learner.scores,
+        count,
+        n_iterations: count,
+        stop_reason: stop_reason.to_string(),
+        intercept: diagnostics.intercept,
+        coefficients: diagnostics.coefficients,
+        weights,
+    })
+}
+
 #[pymodule]
 fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(train, m)?)?;
+    m.add_function(wrap_pyfunction!(train_regression, m)?)?;
     m.add_function(wrap_pyfunction!(fit_tree, m)?)?;
     m.add_function(wrap_pyfunction!(fit_bounded_linear, m)?)?;
     m.add_function(wrap_pyfunction!(fit_logistic_regression, m)?)?;
@@ -1268,5 +1444,6 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Model>()?;
     m.add_class::<NativeClassifier>()?;
     m.add_class::<NativeRegressor>()?;
+    m.add_class::<RegressionModel>()?;
     Ok(())
 }

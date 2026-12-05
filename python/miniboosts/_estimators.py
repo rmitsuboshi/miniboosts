@@ -842,6 +842,145 @@ class RegressionTreeRegressor(_SparseInput, RegressorMixin, BaseEstimator):
         return np.asarray(self._model_.predict(_native_matrix(X)))
 
 
+class _BoostRegressor(RegressorMixin, BaseEstimator):
+    """Shared fit/predict of the regression boosters (``Sample<Real>``)."""
+
+    def _options(self):
+        raise NotImplementedError
+
+    def fit(self, X, y):
+        """Fit a new ensemble, discarding any previous fitted state."""
+        _reset(self)
+        try:
+            _positive_integer('max_iterations', self.max_iterations)
+            X, y = validate_data(self, X, y, accept_sparse='csc', dtype=np.float64, y_numeric=True)
+            template = self.estimator if self.estimator is not None else RegressionTreeRegressor()
+            if not callable(getattr(template, 'fit', None)) or not callable(getattr(template, 'predict', None)):
+                raise TypeError('estimator needs fit(X, y, sample_weight=...) and predict(X)')
+            options = self._options()
+            fitted, rounds = [], []
+            training_X = X.copy()
+
+            def produce(weights, round_number, target):
+                learner = clone(template)
+                try:
+                    learner.fit(training_X.copy(), np.array(target, dtype=np.float64),
+                                sample_weight=np.array(weights, dtype=np.float64))
+                except Exception as error:
+                    if hasattr(error, 'add_note'):
+                        error.add_note(f'{type(learner).__name__}, round {round_number}: weak learner fit failed')
+                    raise
+                values = _prediction(learner, training_X.copy(), _round_context(learner, round_number))
+                fitted.append(learner)
+                rounds.append(round_number)
+                return values.tolist()
+
+            native = _native.train_regression(self._algorithm, np.asarray(y, dtype=np.float64).tolist(),
+                                              produce, int(self.max_iterations), **options)
+            self.estimators_ = fitted
+            self.estimator_rounds_ = rounds
+            self.n_iter_ = native.n_iterations
+            self.stop_reason_ = native.stop_reason
+            self._set_diagnostics(native)
+            self._model_ = native
+            return self
+        except BaseException:
+            _reset(self)
+            raise
+
+    def _set_diagnostics(self, native):
+        """Copy algorithm-specific fitted attributes from the native model."""
+
+    def predict(self, X):
+        """Return the ensemble's real-valued predictions."""
+        check_is_fitted(self, '_model_')
+        X = validate_data(self, X, accept_sparse='csc', reset=False, dtype=np.float64)
+        predictions = [_prediction(estimator, X.copy(), _round_context(estimator, round_number)).tolist()
+                       for estimator, round_number in zip(self.estimators_, self.estimator_rounds_)]
+        return np.asarray(self._model_.predict(predictions, X.shape[0]))
+
+
+def _seed(value):
+    if (isinstance(value, (bool, np.bool_)) or not isinstance(value, numbers.Integral)
+            or not 0 <= value < 2**64):
+        raise ValueError('seed must be an integer in [0, 2**64)')
+    return int(value)
+
+
+class GradientBoostingRegressor(_BoostRegressor):
+    """Gradient boosting for regression (Friedman, 2001), optionally stochastic (Friedman, 2002).
+
+    Each round fits ``estimator`` (default ``RegressionTreeRegressor()``) to the
+    pseudo-residuals of ``loss`` (``"squared"``, ``"absolute"``, or ``"huber"``,
+    whose delta is the ``alpha``-quantile of the absolute residuals each round),
+    then line-searches the step and scales it by ``shrinkage``. With
+    ``subsample < 1``, each round uses a random fraction of the rows (drawn with
+    ``seed``); the others get weight 0. ``stop_reason_ == "zero_hypothesis"``
+    means a weak learner returned 0 on the rows used (e.g. the targets are fitted
+    exactly); that learner is discarded.
+    """
+    _algorithm = 'gradient_boosting'
+
+    def __init__(self, *, estimator=None, loss='squared', alpha=0.9, shrinkage=1.0,
+                 subsample=1.0, seed=0, max_iterations=100):
+        self.estimator = estimator
+        self.loss = loss
+        self.alpha = alpha
+        self.shrinkage = shrinkage
+        self.subsample = subsample
+        self.seed = seed
+        self.max_iterations = max_iterations
+
+    def _options(self):
+        if self.loss not in ('squared', 'absolute', 'huber'):
+            raise ValueError('loss must be squared, absolute, or huber')
+        alpha = _finite_real('alpha', self.alpha)
+        if not 0 < alpha <= 1:
+            raise ValueError('alpha must lie in (0, 1]')
+        shrinkage = _finite_real('shrinkage', self.shrinkage)
+        if not 0 < shrinkage <= 1:
+            raise ValueError('shrinkage must lie in (0, 1]')
+        subsample = _finite_real('subsample', self.subsample)
+        if not 0 < subsample <= 1:
+            raise ValueError('subsample must lie in (0, 1]')
+        return {'loss': self.loss, 'alpha': alpha, 'shrinkage': shrinkage,
+                'subsample': subsample, 'seed': _seed(self.seed)}
+
+    def _set_diagnostics(self, native):
+        self.intercept_ = native.intercept
+        self.coefficients_ = np.asarray(native.coefficients)
+
+
+class AdaBoostR2Regressor(_BoostRegressor):
+    """AdaBoost.R2 (Drucker, 1997).
+
+    Each round fits ``estimator`` (default ``RegressionTreeRegressor()``) on a
+    bootstrap sample drawn from the current distribution (passed as count
+    weights, drawn with ``seed``), turns its errors into losses in [0, 1] by
+    ``loss`` (``"linear"``, ``"square"``, or ``"exponential"``), and stops when
+    the average loss reaches 1/2. Predictions are the weighted median of the
+    weak predictions; ``weights_`` holds the median weights ``ln(1/beta_t)``.
+    ``stop_reason_`` is ``"average_loss_half"``, ``"zero_loss"`` (one learner
+    fits exactly and is the whole model), ``"first_round_weak"`` (the first
+    learner is kept alone with weight 1), or ``"max_iterations"``.
+    """
+    _algorithm = 'adaboost_r2'
+
+    def __init__(self, *, estimator=None, loss='linear', seed=0, max_iterations=100):
+        self.estimator = estimator
+        self.loss = loss
+        self.seed = seed
+        self.max_iterations = max_iterations
+
+    def _options(self):
+        if self.loss not in ('linear', 'square', 'exponential'):
+            raise ValueError('loss must be linear, square, or exponential')
+        return {'loss': self.loss, 'seed': _seed(self.seed)}
+
+    def _set_diagnostics(self, native):
+        self.weights_ = np.asarray(native.weights)
+
+
 class FiniteClassClassifier(ClassifierMixin, BaseEstimator):
     """Selects a member of a fixed list of hypotheses by its edge.
 

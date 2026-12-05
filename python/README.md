@@ -339,6 +339,49 @@ h_t(x)` over the kept hypotheses; `decision_function` is `tanh(F)` (`F`
 clamped to [-1, +1] for the squared loss), the class-probability difference
 when `F` is half the log-odds.
 
+### Regression
+
+`GradientBoostingRegressor` and `AdaBoostR2Regressor` fit real-valued targets
+(any finite `y`) and return real predictions from `predict(X)`. Both take a
+regression weak learner (default `RegressionTreeRegressor()`):
+
+| Python class | Additional parameters (defaults) |
+| --- | --- |
+| `GradientBoostingRegressor` | `loss="squared"`, `alpha=0.9`, `shrinkage=1.0`, `subsample=1.0`, `seed=0`, `max_iterations=100` |
+| `AdaBoostR2Regressor` | `loss="linear"`, `seed=0`, `max_iterations=100` |
+
+```python
+import numpy as np
+from miniboosts import GradientBoostingRegressor, RegressionTreeRegressor
+
+X = np.linspace(0, 6, 60).reshape(-1, 1)
+y = np.sin(X[:, 0])
+reg = GradientBoostingRegressor(estimator=RegressionTreeRegressor(max_depth=2),
+                                loss="huber", shrinkage=0.5, max_iterations=50).fit(X, y)
+print(np.mean((reg.predict(X) - y) ** 2))
+```
+
+Gradient boosting for regression (Friedman, 2001) starts from the mean
+(`"squared"`) or the median (`"absolute"`, `"huber"`) of `y`, fits each weak
+learner to the pseudo-residuals, and line-searches the step exactly (squared,
+absolute) or by bisection (Huber, whose `delta` is the `alpha`-quantile of the
+absolute residuals each round). With `subsample < 1` (Friedman, 2002) each round
+uses `max(1, round(subsample * n))` rows drawn with `seed`; the weak learner
+gets weight 0 on the others, so it must respect zero sample weights.
+`intercept_` and `coefficients_` give `F = intercept_ + Σ coefficients_[t]
+h_t(x)`. `stop_reason_ == "zero_hypothesis"` means a weak learner returned 0
+on the rows used (for example the targets are already fitted); it is discarded.
+
+AdaBoost.R2 (Drucker, 1997) draws a bootstrap sample from its distribution each
+round (passed as count weights `c_i / n`), scales each round's absolute errors
+by their maximum into losses in [0, 1] (`"linear"`, `"square"`,
+`"exponential"`), and stops when the weighted average loss reaches 1/2. It
+predicts the weighted median of the weak predictions with weights
+`weights_[t] = ln(1/beta_t)`. `stop_reason_` is `"average_loss_half"`,
+`"zero_loss"` (a learner fits exactly and is the whole model),
+`"first_round_weak"` (the first learner already has average loss ≥ 1/2 and is
+kept alone), or `"max_iterations"`.
+
 SparsiBoost needs `n_hypotheses` (at most `T` output hypotheses), `tolerance`
 (target gap `v`), or both; the size cap takes precedence. It runs AdaBoostV
 for a round count derived from the target, then sparsifies the ensemble with a
