@@ -188,6 +188,7 @@ Regression boosters take a `Sample<Real>` (any finite targets) and return a
 | --- | --- |
 | `AdaBoostR2` | [Drucker][adaboostr2] |
 | `GradientBoostingRegression` (squared, absolute, Huber; optional subsampling) | [Friedman][gbm], [Friedman][stochasticgbm] |
+| `NgBoost` (Normal predictive distribution: mean and standard deviation) | [Duan et al.][ngboost] |
 
 `MajorityOfFive` and `LarsenRitzert` are sample-optimal weak-to-strong learners
 that take a majority vote of boosters run on sub-samples. They take the booster
@@ -325,6 +326,7 @@ MiniBoosts is licensed under [MIT](https://github.com/rmitsuboshi/miniboosts/blo
 [gbm]: https://doi.org/10.1214/aos/1013203451
 [stochasticgbm]: https://doi.org/10.1016/S0167-9473(01)00065-2
 [adaboostr2]: https://bibtex.github.io/ICML-1997-Drucker.html
+[ngboost]: https://arxiv.org/abs/1910.03225
 [logitboost]: https://doi.org/10.1214/aos/1016218223
 [majorityoffive]: https://arxiv.org/abs/2408.17148
 [larsenritzert]: https://arxiv.org/abs/2206.01563

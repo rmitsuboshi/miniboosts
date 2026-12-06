@@ -16,7 +16,8 @@ pub use crate::core::{
     Regressor, Sample, SampleReader, WeakLearner, Weighted,
 };
 pub use crate::hypotheses::{
-    AdditiveModel, MajorityVote, NaiveAggregation, ScoreLink, WeightedMajority, WeightedMedian,
+    AdditiveModel, MajorityVote, NaiveAggregation, NormalModel, ScoreLink, WeightedMajority,
+    WeightedMedian,
 };
 pub use crate::logging::*;
 pub use crate::optimization::*;
@@ -44,6 +45,7 @@ pub use crate::boosters::regression::adaboost_r2::{AdaBoostR2, R2Loss};
 pub use crate::boosters::regression::gradient_boosting::{
     GradientBoostingRegression, RegressionLoss,
 };
+pub use crate::boosters::regression::ngboost::NgBoost;
 
 pub use crate::weak_learners::boosted::{BoostedHypothesis, BoostedLearner};
 pub use crate::weak_learners::finite_class::{ClassMember, FiniteClass, TableHypothesis};

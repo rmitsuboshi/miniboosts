@@ -10,8 +10,8 @@
 //!   [`MlpBoost`], [`RobustBoost`], [`SmoothBoost`], [`SoftBoost`],
 //!   [`SparsiBoost`], [`TotalBoost`]), the sub-sample majorities
 //!   [`MajorityOfFive`] and [`LarsenRitzert`], and the regression boosters
-//!   [`AdaBoostR2`] with [`R2Loss`] and [`GradientBoostingRegression`] with
-//!   [`RegressionLoss`];
+//!   [`AdaBoostR2`] with [`R2Loss`], [`GradientBoostingRegression`] with
+//!   [`RegressionLoss`], and [`NgBoost`];
 //! - the weak learners' entry points: the decision tree's
 //!   [`DecisionTreeBuilder`], [`SplitBy`], and [`LeafConfidence`], [`FiniteClass`],
 //!   [`RbfClassBuilder`], [`BoundedLinear`], [`LogisticRegression`] with
@@ -78,6 +78,7 @@ pub use crate::boosters::regression::adaboost_r2::{AdaBoostR2, R2Loss};
 pub use crate::boosters::regression::gradient_boosting::{
     GradientBoostingRegression, RegressionLoss,
 };
+pub use crate::boosters::regression::ngboost::NgBoost;
 pub use crate::weak_learners::boosted::BoostedLearner;
 pub use crate::weak_learners::finite_class::FiniteClass;
 pub use crate::weak_learners::linear::{BoundedLinear, LinearOutput, LogisticRegression};

@@ -70,7 +70,7 @@ could run, provided a weak learner that takes a label list.
 | Second-order (Newton) boosting | `chen2016xgboost` | `Weighted<Real>` (gradient, hessian) | ✓ | ✓ | sota | Newton leaf values, L2 penalty on leaves, min-gain pruning. |
 | GOSS / histogram splits | `ke2017lightgbm` | `Weighted<Real>` | ✓ | ✓ | sota | Gradient-based one-side sampling; binned splits (MiniBoosts' trees already bin). |
 | Ordered boosting | `prokhorenkova2018catboost` | `Weighted<Real>` | △ | ✓ | sota | Unbiased gradients via permutations; needs per-permutation models. |
-| NGBoost | `duan2020ngboost` | `Weighted<Real>` ×(distribution params) | △ | ✓ | sota | Probabilistic regression with natural gradients; predicts a distribution. |
+| NGBoost | `duan2020ngboost` | `Weighted<Real>` ×(distribution params) | ✓ | ✓ | sota | **Implemented** (`NgBoost`, Normal, log score): one weak-learner call per parameter each round. Probabilistic regression with natural gradients; predicts a distribution. |
 | ε-insensitive boosting | `mitsuboshi2024insensitive` | `Weighted<Real>` | ✓ | ✓ | step | The authors' method for linear regression with insensitive loss. |
 
 Line of descent for the demo: **AdaBoost.R2 → gradient boosting (LS) →

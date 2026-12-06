@@ -8,17 +8,23 @@
 //!   and [`LogitBoost`](crate::LogitBoost).
 //! - [`MajorityVote`]: an unweighted vote of predicted labels, returned by
 //!   [`BoostByMajority`](crate::BoostByMajority).
+//! - [`WeightedMedian`]: the weighted median returned by
+//!   [`AdaBoostR2`](crate::AdaBoostR2).
+//! - [`NormalModel`]: the Normal predictive distribution returned by
+//!   [`NgBoost`](crate::NgBoost).
 //! - [`NaiveAggregation`]: the lookup rule returned by
 //!   [`GraphSeparationBoosting`](crate::boosters::binary::graph_separation_boosting::GraphSeparationBoosting).
 
 pub mod additive_model;
 pub mod majority_vote;
 pub mod naive_aggregation;
+pub mod normal_model;
 pub mod weighted_majority;
 pub mod weighted_median;
 
 pub use additive_model::{AdditiveModel, ScoreLink};
 pub use majority_vote::MajorityVote;
 pub use naive_aggregation::NaiveAggregation;
+pub use normal_model::NormalModel;
 pub use weighted_majority::{RefWeightedMajority, WeightedMajority};
 pub use weighted_median::WeightedMedian;

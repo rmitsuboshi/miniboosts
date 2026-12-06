@@ -127,6 +127,10 @@ train on a `Sample<Real>` and return a `Regressor` (`WeightedMedian` and
 exported from the crate root and the prelude. The binary `GradientBoosting`
 is unchanged; it still trains on ±1 labels.
 
+`NgBoost` (Duan et al., 2020) predicts a Normal distribution: it returns a
+`NormalModel`, a `Regressor` for the mean with `std_dev` and `std_dev_all`
+for the standard deviation.
+
 `AdditiveModel` is both a `Classifier` and a `Regressor`; with both traits in
 scope, call `Regressor::predict(&f, ...)`.
 
