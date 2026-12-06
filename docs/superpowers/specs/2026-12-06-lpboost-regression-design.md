@@ -1,5 +1,8 @@
 # LPBoost for regression: design
 
+**Status: shelved** ("今は LPBoost regression はやめましょう"); see
+"Finding" at the end. Nothing of it is in the library.
+
 Follow-up of the [regression boosting design](2026-12-06-regression-boosting-design.md).
 The user asked for LPBoost's regression version and chose Demiriz et al.
 over their own IEICE paper ("Demiriz らの版").
@@ -90,3 +93,20 @@ Hand-solvable LPs (two or three fixed hypotheses) for `a`, `ε`, `u`, `u*`,
 `β`; the ν bound on the number of points outside the tube; the stopping
 check; scaling; zero targets; Python 3.10 tests; demo curve equals the
 model bit for bit.
+
+## Finding (why it was shelved)
+
+The design above was implemented and its hand-checked tests passed, but on
+200 points of a noisy sine (noise variance 0.0033, target variance 0.52)
+with depth-2 regression trees it hardly learned: it stopped after 3–5
+hypotheses with training MSE 0.045 / 0.031 / 0.024 for `ν` = 10 / 40 / 100,
+and 60 forced rounds left the LP solution unchanged. A least-squares tree
+fitted to `v` and rescaled keeps leaf values proportional to the leaf means
+of `v`, far from a maximizer of Eq. (15), so the new columns do not help.
+
+Setting each leaf to `±B` by the sign of its sum of `v` (the exact
+maximizer of Eq. (15) over that partition; with uniform weights,
+`B · sign(h(x))`) reached the noise level: MSE 0.0027 / 0.0033 / 0.0055,
+stopping by the column-generation check after 53 / 23 / 14 hypotheses.
+That needs a public wrapper hypothesis (`Signed<H>`) and an output type
+`AdditiveModel<Signed<H>>`; the user stopped the work before choosing.
