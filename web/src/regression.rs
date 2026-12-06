@@ -1,12 +1,13 @@
 //! The Regression tab: JavaScript supplies 1-D points `(x_i, y_i)`, Rust
 //! trains a regression booster with regression trees and returns the
-//! predicted curve on a grid over `x ∈ [-1, 1]`, with a timeline of
-//! snapshots for the round slider and the mean squared error by round.
+//! predicted curve on a grid over `x ∈ [-1, 1]` (for NGBoost also `σ`), with
+//! a timeline of snapshots for the round slider and the error by round: the
+//! mean squared error, or for NGBoost the mean negative log-likelihood.
 use crate::{CURVE_CAP, FRAME_CAP, Params, Thinned};
 use miniboosts::{
-    AdditiveModel, Features, R2Loss, Real, RegressionLoss, RegressionTree, RegressionTreeBuilder,
-    RegressionTreeRegressor, Regressor, Sample, Weighted, WeightedMedian, core::CurrentHypothesis,
-    prelude::*,
+    AdditiveModel, Features, NormalModel, R2Loss, Real, RegressionLoss, RegressionTree,
+    RegressionTreeBuilder, RegressionTreeRegressor, Regressor, Sample, Weighted, WeightedMedian,
+    core::CurrentHypothesis, prelude::*,
 };
 use std::{
     cell::{Cell, RefCell},
@@ -18,11 +19,12 @@ use wasm_bindgen::prelude::*;
 #[wasm_bindgen]
 pub struct RegressionFit {
     curve: Vec<f64>,
+    sigma: Vec<f64>,
     rounds: usize,
     stop_reason: String,
     note: String,
-    train_mse: f64,
-    test_mse: f64,
+    train_error: f64,
+    test_error: f64,
     timeline: Timeline,
 }
 
@@ -33,7 +35,20 @@ impl RegressionFit {
     pub fn curve(&self) -> Vec<f64> {
         self.curve.clone()
     }
-    /// Number of weak hypotheses produced.
+    /// NGBoost's standard deviation `σ` on the grid of `curve`; empty for
+    /// the other algorithms.
+    #[wasm_bindgen(getter)]
+    pub fn sigma(&self) -> Vec<f64> {
+        self.sigma.clone()
+    }
+    /// `"nll"` (mean negative log-likelihood) for NGBoost, `"mse"` (mean
+    /// squared error) otherwise: the error in `trainError` and the curves.
+    #[wasm_bindgen(getter)]
+    pub fn metric(&self) -> String {
+        if self.sigma.is_empty() { "mse" } else { "nll" }.into()
+    }
+    /// Number of rounds that called the weak learner (NGBoost calls it
+    /// twice per round).
     #[wasm_bindgen(getter)]
     pub fn rounds(&self) -> usize {
         self.rounds
@@ -48,17 +63,17 @@ impl RegressionFit {
     pub fn note(&self) -> String {
         self.note.clone()
     }
-    /// Mean squared error of the final model on the training points.
-    #[wasm_bindgen(getter, js_name = trainMse)]
-    pub fn train_mse(&self) -> f64 {
-        self.train_mse
+    /// The final model's error (see `metric`) on the training points.
+    #[wasm_bindgen(getter, js_name = trainError)]
+    pub fn train_error(&self) -> f64 {
+        self.train_error
     }
-    /// Mean squared error on the test points, or NaN without test points.
-    #[wasm_bindgen(getter, js_name = testMse)]
-    pub fn test_mse(&self) -> f64 {
-        self.test_mse
+    /// The error on the test points, or NaN without test points.
+    #[wasm_bindgen(getter, js_name = testError)]
+    pub fn test_error(&self) -> f64 {
+        self.test_error
     }
-    /// Rounds whose errors are in `curveTrainMse` and `curveTestMse`.
+    /// Rounds whose errors are in `curveTrainError` and `curveTestError`.
     #[wasm_bindgen(getter, js_name = curveRounds)]
     pub fn curve_rounds(&self) -> Vec<u32> {
         self.timeline
@@ -68,15 +83,15 @@ impl RegressionFit {
             .map(|(t, _)| *t as u32)
             .collect()
     }
-    /// Training MSE of the snapshot after each round in `curveRounds`.
-    #[wasm_bindgen(getter, js_name = curveTrainMse)]
-    pub fn curve_train_mse(&self) -> Vec<f64> {
+    /// Training error of the snapshot after each round in `curveRounds`.
+    #[wasm_bindgen(getter, js_name = curveTrainError)]
+    pub fn curve_train_error(&self) -> Vec<f64> {
         self.timeline.curve.items.iter().map(|(_, e)| e.0).collect()
     }
-    /// Test MSE of the snapshot after each round in `curveRounds` (NaN
+    /// Test error of the snapshot after each round in `curveRounds` (NaN
     /// without test points).
-    #[wasm_bindgen(getter, js_name = curveTestMse)]
-    pub fn curve_test_mse(&self) -> Vec<f64> {
+    #[wasm_bindgen(getter, js_name = curveTestError)]
+    pub fn curve_test_error(&self) -> Vec<f64> {
         self.timeline.curve.items.iter().map(|(_, e)| e.1).collect()
     }
     /// Rounds kept as timeline frames.
@@ -94,6 +109,12 @@ impl RegressionFit {
     pub fn frame_curves(&self) -> Vec<f32> {
         self.flat(|f| &f.curve)
     }
+    /// For each frame, NGBoost's `σ` on the grid of `curve`; empty for the
+    /// other algorithms.
+    #[wasm_bindgen(getter, js_name = frameSigmas)]
+    pub fn frame_sigmas(&self) -> Vec<f32> {
+        self.flat(|f| &f.sigma)
+    }
     /// For each frame, the snapshot's predictions on the training points.
     #[wasm_bindgen(getter, js_name = framePredictions)]
     pub fn frame_predictions(&self) -> Vec<f64> {
@@ -101,7 +122,8 @@ impl RegressionFit {
     }
     /// For each frame, the example weights of that round: AdaBoost.R2's
     /// distribution `p` before the round, or the weights gradient boosting
-    /// passed to the weak learner (uniform on the drawn rows).
+    /// passed to the weak learner (uniform on the drawn rows; uniform for
+    /// NGBoost).
     #[wasm_bindgen(getter, js_name = frameDists)]
     pub fn frame_dists(&self) -> Vec<f64> {
         self.flat(|f| &f.dist)
@@ -121,17 +143,19 @@ impl RegressionFit {
 
 struct Frame {
     curve: Vec<f32>,
+    sigma: Vec<f32>,
     predictions: Vec<f64>,
     dist: Vec<f64>,
 }
 
 struct Timeline {
-    /// Training and test MSE.
+    /// Training and test error.
     curve: Thinned<(f64, f64)>,
     frames: Thinned<Frame>,
 }
 
-/// Trains `algorithm` (`"adaboost_r2"` or `"gradient_boosting_regression"`)
+/// Trains `algorithm` (`"adaboost_r2"`, `"gradient_boosting_regression"`, or
+/// `"ngboost"`)
 /// with regression trees on the points `(xs[i], ys[i])` and evaluates it on
 /// `resolution` grid points over `[-1, 1]` and on the held-out test points
 /// `(test_xs[i], test_ys[i])`, which are not used for training.
@@ -139,7 +163,8 @@ struct Timeline {
 /// `booster` holds `maxIterations`, `seed`, and for AdaBoost.R2 `r2Loss`
 /// (`"linear"`, `"square"`, `"exponential"`), for gradient boosting
 /// `regressionLoss` (`"squared"`, `"absolute"`, `"huber"`), `huberAlpha`,
-/// `shrinkage`, and `subsample`. `weak` holds `maxDepth`.
+/// `shrinkage`, and `subsample`, for NGBoost `shrinkage` and
+/// `naturalGradient` (a boolean). `weak` holds `maxDepth`.
 #[wasm_bindgen]
 #[allow(clippy::too_many_arguments)]
 pub fn train_regression(
@@ -219,6 +244,35 @@ pub fn train_regression(
                 |b| b.numerical_stop_reason().map(str::to_owned),
             )
         }
+        "ngboost" => {
+            let shrinkage = p.num("shrinkage");
+            if !(0.0 < shrinkage && shrinkage <= 1.0) {
+                return Err(JsError::new("the shrinkage η must lie in (0, 1]"));
+            }
+            let natural = p.flag("naturalGradient");
+            // The marginal variance, as `NgBoost::preprocess` computes it;
+            // the library panics when it is 0.
+            let m = ys.len() as f64;
+            let mean = ys.iter().sum::<f64>() / m;
+            let var = ys.iter().map(|y| (y - mean).powi(2)).sum::<f64>() / m;
+            if !(var > 0.0 && var.is_finite()) {
+                return Err(JsError::new(
+                    "NGBoost needs targets that are not all equal (σ would be 0)",
+                ));
+            }
+            let booster = NgBoost::init(&data.sample)
+                .shrinkage(shrinkage)
+                .natural_gradient(natural)
+                .force_quit_at(limit);
+            run(
+                booster,
+                &data,
+                &tree,
+                limit,
+                |_| None,
+                |b| b.numerical_stop_reason().map(str::to_owned),
+            )
+        }
         _ => Err(JsError::new("unknown regression algorithm")),
     }
 }
@@ -270,18 +324,49 @@ impl Data {
         })
     }
 
-    /// Training MSE, test MSE (NaN without test points), and the values on
-    /// the grid, of `values` on the evaluation points.
-    fn split<'v>(&self, values: &'v [f64]) -> (f64, f64, &'v [f64]) {
+    /// Training and test error (NaN without test points) of a snapshot on
+    /// the evaluation points: the mean squared error, or with a log
+    /// standard deviation the mean negative log-likelihood of `N(μ, σ²)`.
+    fn errors(&self, values: &Values) -> (f64, f64) {
         let (n, m) = (self.n_train, self.n_test);
-        let mse = |range: std::ops::Range<usize>| {
-            let len = range.len() as f64;
-            range
-                .map(|i| (values[i] - self.targets[i]).powi(2))
-                .sum::<f64>()
-                / len
+        let loss = |i: usize| match &values.log_sigma {
+            None => (values.mean[i] - self.targets[i]).powi(2),
+            Some(log_sigma) => normal_nll(self.targets[i], values.mean[i], log_sigma[i]),
         };
-        (mse(0..n), mse(n..n + m), &values[n + m..])
+        let mean = |range: std::ops::Range<usize>| {
+            let len = range.len() as f64;
+            range.map(loss).sum::<f64>() / len
+        };
+        (mean(0..n), mean(n..n + m))
+    }
+
+    /// The part of `values` on the grid.
+    fn grid<'v>(&self, values: &'v [f64]) -> &'v [f64] {
+        &values[self.n_train + self.n_test..]
+    }
+}
+
+/// `−log N(y; μ, σ²)` with `σ = exp(log_sigma)`, as in the library's NGBoost.
+fn normal_nll(y: f64, mu: f64, log_sigma: f64) -> f64 {
+    let z = (y - mu) * (-log_sigma).exp();
+    log_sigma + 0.5 * z * z + 0.5 * (2.0 * std::f64::consts::PI).ln()
+}
+
+/// A snapshot's values on the evaluation points: the prediction (NGBoost's
+/// mean) and, for NGBoost, the log standard deviation.
+struct Values {
+    mean: Vec<f64>,
+    log_sigma: Option<Vec<f64>>,
+}
+
+impl Values {
+    fn finite(self) -> Result<Self, JsError> {
+        let all = self.mean.iter().chain(self.log_sigma.iter().flatten());
+        if all.into_iter().all(|v| v.is_finite()) {
+            Ok(self)
+        } else {
+            Err(JsError::new("the model produced a non-finite prediction"))
+        }
     }
 }
 
@@ -326,47 +411,77 @@ impl Regressor for Cached<'_> {
 /// values are those of the model itself; otherwise (AdaBoost.R2 replaces its
 /// model after a perfect fit) the trees are evaluated.
 trait Snapshot {
-    fn values(&self, recorder: &Recorder<'_>) -> Vec<f64>;
+    fn values(&self, recorder: &Recorder<'_>) -> Values;
 }
 
+/// The cached predictions of `hypotheses` if they are the produced
+/// hypotheses `offset`, `offset + stride`, … (NGBoost alternates `μ` and
+/// `log σ`, so its two models take every second one).
 fn cached_prefix<'c>(
     hypotheses: &[RegressionTreeRegressor],
     recorder: &Recorder<'_>,
     predictions: &'c [Vec<f64>],
+    (offset, stride): (usize, usize),
 ) -> Option<Vec<Cached<'c>>> {
     let produced = recorder.hypotheses.borrow();
-    let prefix = hypotheses.len() <= produced.len()
-        && hypotheses.iter().zip(produced.iter()).all(|(a, b)| a == b);
+    let index = |k: usize| offset + stride * k;
+    let prefix = hypotheses.is_empty()
+        || index(hypotheses.len() - 1) < produced.len()
+            && hypotheses
+                .iter()
+                .enumerate()
+                .all(|(k, h)| *h == produced[index(k)]);
     prefix.then(|| {
-        predictions[..hypotheses.len()]
-            .iter()
-            .map(|p| Cached(p))
+        (0..hypotheses.len())
+            .map(|k| Cached(&predictions[index(k)]))
             .collect()
     })
 }
 
+/// [`Snapshot::values`] of an additive model whose hypotheses are the
+/// produced ones `offset`, `offset + stride`, ….
+fn additive(
+    f: &AdditiveModel<RegressionTreeRegressor>,
+    recorder: &Recorder<'_>,
+    every: (usize, usize),
+) -> Vec<f64> {
+    let predictions = recorder.predictions.borrow();
+    match cached_prefix(&f.hypotheses, recorder, &predictions, every) {
+        Some(hypotheses) => Regressor::predict_all(
+            &AdditiveModel {
+                intercept: f.intercept,
+                coefficients: f.coefficients.clone(),
+                hypotheses,
+                link: f.link,
+            },
+            recorder.points,
+        ),
+        None => Regressor::predict_all(f, recorder.points),
+    }
+}
+
 impl Snapshot for AdditiveModel<RegressionTreeRegressor> {
-    fn values(&self, recorder: &Recorder<'_>) -> Vec<f64> {
-        let predictions = recorder.predictions.borrow();
-        match cached_prefix(&self.hypotheses, recorder, &predictions) {
-            Some(hypotheses) => Regressor::predict_all(
-                &AdditiveModel {
-                    intercept: self.intercept,
-                    coefficients: self.coefficients.clone(),
-                    hypotheses,
-                    link: self.link,
-                },
-                recorder.points,
-            ),
-            None => Regressor::predict_all(self, recorder.points),
+    fn values(&self, recorder: &Recorder<'_>) -> Values {
+        Values {
+            mean: additive(self, recorder, (0, 1)),
+            log_sigma: None,
+        }
+    }
+}
+
+impl Snapshot for NormalModel<RegressionTreeRegressor> {
+    fn values(&self, recorder: &Recorder<'_>) -> Values {
+        Values {
+            mean: additive(&self.location, recorder, (0, 2)),
+            log_sigma: Some(additive(&self.log_scale, recorder, (1, 2))),
         }
     }
 }
 
 impl Snapshot for WeightedMedian<RegressionTreeRegressor> {
-    fn values(&self, recorder: &Recorder<'_>) -> Vec<f64> {
+    fn values(&self, recorder: &Recorder<'_>) -> Values {
         let predictions = recorder.predictions.borrow();
-        match cached_prefix(&self.hypotheses, recorder, &predictions) {
+        let mean = match cached_prefix(&self.hypotheses, recorder, &predictions, (0, 1)) {
             Some(hypotheses) => Regressor::predict_all(
                 &WeightedMedian {
                     weights: self.weights.clone(),
@@ -375,15 +490,19 @@ impl Snapshot for WeightedMedian<RegressionTreeRegressor> {
                 recorder.points,
             ),
             None => Regressor::predict_all(self, recorder.points),
+        };
+        Values {
+            mean,
+            log_sigma: None,
         }
     }
 }
 
 /// Runs at most `limit` rounds of `booster` and records the timeline after
-/// every round that produced a hypothesis (thinned as in the Binary tab).
-/// `weights` gives the example weights a round starts from, or `None` to
-/// show those passed to the weak learner; `reason` the booster's own stop
-/// reason.
+/// every round that called the weak learner (thinned as in the Binary tab),
+/// keyed by the round. `weights` gives the example weights a round starts
+/// from, or `None` to show those passed to the weak learner; `reason` the
+/// booster's own stop reason.
 fn run<B>(
     mut booster: B,
     data: &Data,
@@ -409,30 +528,36 @@ where
         curve: Thinned::new(CURVE_CAP),
         frames: Thinned::new(FRAME_CAP),
     };
-    let frame = |values: &[f64], dist: Vec<f64>| Frame {
-        curve: data.split(values).2.iter().map(|&v| v as f32).collect(),
-        predictions: values[..data.n_train].to_vec(),
+    let on_grid = |values: Option<&Vec<f64>>, f: fn(f64) -> f64| {
+        values.map_or_else(Vec::new, |v| {
+            data.grid(v).iter().map(|&v| f(v) as f32).collect()
+        })
+    };
+    let frame = |values: &Values, dist: Vec<f64>| Frame {
+        curve: on_grid(Some(&values.mean), |v| v),
+        sigma: on_grid(values.log_sigma.as_ref(), f64::exp),
+        predictions: values.mean[..data.n_train].to_vec(),
         dist,
     };
     booster.preprocess();
     let mut stop = "max_iterations";
     let mut dist = Vec::new();
+    let mut rounds = 0;
     for round in 1..=limit {
         let before = weights(&booster);
         let calls = recorder.calls.get();
         let flow = booster.boost(&recorder, round);
-        let t = recorder.calls.get();
-        if t > calls {
+        if recorder.calls.get() > calls {
+            rounds = round;
             dist = before.unwrap_or_else(|| recorder.dist.borrow().clone());
-            let (curve, want_frame) = (timeline.curve.wants(t), timeline.frames.wants(t));
+            let (curve, want_frame) = (timeline.curve.wants(round), timeline.frames.wants(round));
             if curve || want_frame {
-                let values = finite(booster.current_hypothesis().values(&recorder))?;
+                let values = booster.current_hypothesis().values(&recorder).finite()?;
                 if want_frame {
-                    timeline.frames.push(t, frame(&values, dist.clone()));
+                    timeline.frames.push(round, frame(&values, dist.clone()));
                 }
                 if curve {
-                    let (train, test, _) = data.split(&values);
-                    timeline.curve.push(t, (train, test));
+                    timeline.curve.push(round, data.errors(&values));
                 }
             }
         }
@@ -441,35 +566,34 @@ where
             break;
         }
     }
-    let rounds = recorder.calls.get();
     let note = reason(&booster).unwrap_or_default();
     let model = booster.postprocess();
-    let values = finite(model.values(&recorder))?;
-    let (train_mse, test_mse, curve) = data.split(&values);
+    let values = model.values(&recorder).finite()?;
+    let (train_error, test_error) = data.errors(&values);
     // The last round shows the final model.
     if rounds > 0 {
         timeline.curve.items.retain(|(t, _)| *t != rounds);
-        timeline.curve.items.push((rounds, (train_mse, test_mse)));
+        timeline
+            .curve
+            .items
+            .push((rounds, (train_error, test_error)));
         timeline.frames.items.retain(|(t, _)| *t != rounds);
         timeline.frames.items.push((rounds, frame(&values, dist)));
     }
+    let sigma = values
+        .log_sigma
+        .as_ref()
+        .map_or_else(Vec::new, |v| data.grid(v).iter().map(|v| v.exp()).collect());
     Ok(RegressionFit {
-        curve: curve.to_vec(),
+        curve: data.grid(&values.mean).to_vec(),
+        sigma,
         rounds,
         stop_reason: stop.into(),
         note,
-        train_mse,
-        test_mse,
+        train_error,
+        test_error,
         timeline,
     })
-}
-
-fn finite(values: Vec<f64>) -> Result<Vec<f64>, JsError> {
-    if values.iter().all(|v| v.is_finite()) {
-        Ok(values)
-    } else {
-        Err(JsError::new("the model produced a non-finite prediction"))
-    }
 }
 
 #[cfg(test)]
@@ -594,7 +718,7 @@ mod tests {
             let last = &fit.frame_curves()[(rounds.len() - 1) * 21..];
             let expected = fit.curve.iter().map(|&v| v as f32).collect::<Vec<_>>();
             assert_eq!(last, expected);
-            assert_eq!(*fit.curve_train_mse().last().unwrap(), fit.train_mse);
+            assert_eq!(*fit.curve_train_error().last().unwrap(), fit.train_error);
             assert_eq!(fit.frame_predictions().len(), rounds.len() * 30);
             assert_eq!(fit.frame_dists().len(), rounds.len() * 30);
         }
@@ -606,27 +730,96 @@ mod tests {
     fn squared_loss_training_error_decreases() {
         let d = data();
         let fit = fit_gbm(&d, RegressionLoss::Squared, 1.0);
-        let mse = fit.curve_train_mse();
+        let mse = fit.curve_train_error();
         assert_eq!(fit.rounds, 40);
         assert!(mse.windows(2).all(|w| w[1] <= w[0] + 1e-15), "{mse:?}");
         assert!(mse[39] < 0.1 * mse[0]);
-        assert!(fit.test_mse.is_finite());
+        assert!(fit.test_error.is_finite());
     }
 
     #[test]
-    fn mse_is_computed_on_the_right_points() {
+    fn errors_are_computed_on_the_right_points() {
         let d = data();
         let values = (0..61).map(|i| i as f64).collect::<Vec<_>>();
-        let (train, test, grid) = d.split(&values);
-        let mean = |r: std::ops::Range<usize>| {
-            r.clone()
-                .map(|i| (values[i] - d.targets[i]).powi(2))
-                .sum::<f64>()
-                / r.len() as f64
+        let mse = Values {
+            mean: values.clone(),
+            log_sigma: None,
         };
-        assert_eq!(train, mean(0..30));
-        assert_eq!(test, mean(30..40));
-        assert_eq!(grid, &values[40..]);
+        let mean = |r: std::ops::Range<usize>, loss: &dyn Fn(usize) -> f64| {
+            r.clone().map(loss).sum::<f64>() / r.len() as f64
+        };
+        let squared = |i: usize| (values[i] - d.targets[i]).powi(2);
+        assert_eq!(
+            d.errors(&mse),
+            (mean(0..30, &squared), mean(30..40, &squared))
+        );
+        assert_eq!(d.grid(&values), &values[40..]);
+        // σ = e: −log N(y; μ, σ²) = 1 + (y − μ)² / (2e²) + ½ log 2π.
+        let nll = Values {
+            mean: values.clone(),
+            log_sigma: Some(vec![1.0; 61]),
+        };
+        let by_hand = |i: usize| {
+            1.0 + squared(i) / (2.0 * std::f64::consts::E.powi(2))
+                + 0.5 * (2.0 * std::f64::consts::PI).ln()
+        };
+        let (train, test) = d.errors(&nll);
+        assert!((train - mean(0..30, &by_hand)).abs() < 1e-12 * train.abs());
+        assert!((test - mean(30..40, &by_hand)).abs() < 1e-12 * test.abs());
+    }
+
+    fn ng(data: &Data, natural: bool) -> NgBoost<'_, RegressionTreeRegressor> {
+        NgBoost::init(&data.sample)
+            .shrinkage(0.3)
+            .natural_gradient(natural)
+            .force_quit_at(40)
+    }
+
+    fn fit_ng(data: &Data, natural: bool) -> RegressionFit {
+        let t = tree(data, 2);
+        ok(run(
+            ng(data, natural),
+            data,
+            &t,
+            40,
+            |_| None,
+            |b| b.numerical_stop_reason().map(str::to_owned),
+        ))
+    }
+
+    // NGBoost alternates μ and log σ hypotheses; the snapshot rebuilt from
+    // cached predictions equals the model's mean and σ bit for bit, and
+    // its rounds count rounds, not weak-learner calls.
+    #[test]
+    fn ngboost_curve_and_sigma_equal_the_model() {
+        let d = data();
+        let g = grid(&d);
+        for natural in [true, false] {
+            let fit = fit_ng(&d, natural);
+            let model = ng(&d, natural).run(&tree(&d, 2));
+            assert_eq!(fit.curve, Regressor::predict_all(&model, &g), "{natural}");
+            assert_eq!(fit.sigma, model.std_dev_all(&g), "{natural}");
+            assert_eq!(fit.metric(), "nll");
+            assert_eq!(fit.rounds, model.location.hypotheses.len());
+            assert_eq!(fit.rounds, model.log_scale.hypotheses.len());
+            let rounds = fit.frame_rounds();
+            assert_eq!(*rounds.last().unwrap() as usize, fit.rounds);
+            let sigmas = fit.frame_sigmas();
+            assert_eq!(sigmas.len(), rounds.len() * 21);
+            let last = &sigmas[(rounds.len() - 1) * 21..];
+            assert_eq!(
+                last,
+                fit.sigma.iter().map(|&v| v as f32).collect::<Vec<_>>()
+            );
+            // The paper's line search lowers the training NLL every round.
+            let nll = fit.curve_train_error();
+            assert!(nll.windows(2).all(|w| w[1] < w[0]), "{nll:?}");
+            assert_eq!(*nll.last().unwrap(), fit.train_error);
+            assert!(fit.test_error.is_finite());
+        }
+        let fit = fit_gbm(&d, RegressionLoss::Squared, 1.0);
+        assert!(fit.sigma.is_empty() && fit.frame_sigmas().is_empty());
+        assert_eq!(fit.metric(), "mse");
     }
 
     #[test]
@@ -659,7 +852,7 @@ mod tests {
         );
         assert!(fit.note.contains("zero loss"), "{}", fit.note);
         assert_eq!(fit.curve, vec![0.25; 5]);
-        assert!(fit.test_mse.is_nan());
+        assert!(fit.test_error.is_nan());
         let fit = fit_gbm(&d, RegressionLoss::Squared, 1.0);
         assert_eq!(
             (fit.rounds, fit.stop_reason.as_str()),

@@ -61,3 +61,16 @@ Gradients, natural gradients and the marginal initialization against hand
 values; one round by hand with a constant weak learner (ρ by halving);
 NLL non-increasing over rounds; σ follows heteroscedastic noise; snapshot
 curves equal the model bit for bit in the web crate; Python 3.10 tests.
+
+## Demo fit (ruling)
+
+With the demo's shared defaults (depth-2 trees, 100 rounds, shrinkage 0.1)
+NGBoost overfits every preset: the test NLL bottoms out around 30 rounds and
+then rises (e.g. Step 3.62 at 100 rounds against −1.53 for the true
+distribution). The cause is the log score itself: a leaf with one or a few
+points is fitted exactly by `μ`, and its `log σ` gradient stays at `1/2`, so
+`σ` there shrinks every round. The Python bindings give the same numbers, so
+this is the algorithm, not the demo. The demo keeps the shared defaults and
+says so under the chart; fewer rounds or a smaller shrinkage avoid it. The
+reference implementation's line search first doubles `ρ`, which would make
+this faster, not slower.
