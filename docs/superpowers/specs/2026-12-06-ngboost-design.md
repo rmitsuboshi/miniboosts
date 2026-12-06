@@ -70,7 +70,10 @@ then rises (e.g. Step 3.62 at 100 rounds against −1.53 for the true
 distribution). The cause is the log score itself: a leaf with one or a few
 points is fitted exactly by `μ`, and its `log σ` gradient stays at `1/2`, so
 `σ` there shrinks every round. The Python bindings give the same numbers, so
-this is the algorithm, not the demo. The demo keeps the shared defaults and
-says so under the chart; fewer rounds or a smaller shrinkage avoid it. The
+this is the algorithm, not the demo. The user chose ("30 にする") a demo
+default of 30 rounds for NGBoost (100 for the others): the box follows the
+algorithm only while it holds the previous algorithm's default, so a typed
+value is kept. The note under the chart explains the rise for longer runs.
+The library and Python defaults are unchanged. The
 reference implementation's line search first doubles `ρ`, which would make
 this faster, not slower.
