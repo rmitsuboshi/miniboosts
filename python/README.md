@@ -341,14 +341,16 @@ when `F` is half the log-odds.
 
 ### Regression
 
-`GradientBoostingRegressor` and `AdaBoostR2Regressor` fit real-valued targets
-(any finite `y`) and return real predictions from `predict(X)`. Both take a
-regression weak learner (default `RegressionTreeRegressor()`):
+`GradientBoostingRegressor`, `AdaBoostR2Regressor` and `NGBoostRegressor` fit
+real-valued targets (any finite `y`) and return real predictions from
+`predict(X)`. All take a regression weak learner (default
+`RegressionTreeRegressor()`):
 
 | Python class | Additional parameters (defaults) |
 | --- | --- |
 | `GradientBoostingRegressor` | `loss="squared"`, `alpha=0.9`, `shrinkage=1.0`, `subsample=1.0`, `seed=0`, `max_iterations=100` |
 | `AdaBoostR2Regressor` | `loss="linear"`, `seed=0`, `max_iterations=100` |
+| `NGBoostRegressor` | `natural_gradient=True`, `shrinkage=0.1`, `max_iterations=100` |
 
 ```python
 import numpy as np
@@ -381,6 +383,18 @@ predicts the weighted median of the weak predictions with weights
 `"zero_loss"` (a learner fits exactly and is the whole model),
 `"first_round_weak"` (the first learner already has average loss ≥ 1/2 and is
 kept alone), or `"max_iterations"`.
+
+NGBoost (Duan et al., 2020) predicts a Normal distribution `N(μ(x), σ(x)²)`:
+`predict(X)` gives `μ` and `predict_std(X)` gives `σ`. It starts from the mean
+and the maximum-likelihood standard deviation of `y` (which must not be
+constant) and minimizes the negative log-likelihood. Each round fits the weak
+learner twice with uniform weights, to the natural gradient for `μ` and for
+`log σ` (the ordinary gradient with `natural_gradient=False`), so
+`estimators_` holds two learners per round (`μ` first) and `n_iter_` counts
+rounds. The step is halved from 1 until the total negative log-likelihood
+falls (the paper's line search), then scaled by `shrinkage`. `stop_reason_` is
+`"max_iterations"` or `"no_descent"` (no step lowered the score; that round's
+learners are not used).
 
 SparsiBoost needs `n_hypotheses` (at most `T` output hypotheses), `tolerance`
 (target gap `v`), or both; the size cap takes precedence. It runs AdaBoostV

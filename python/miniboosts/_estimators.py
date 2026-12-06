@@ -891,13 +891,18 @@ class _BoostRegressor(RegressorMixin, BaseEstimator):
     def _set_diagnostics(self, native):
         """Copy algorithm-specific fitted attributes from the native model."""
 
-    def predict(self, X):
-        """Return the ensemble's real-valued predictions."""
+    def _weak_predictions(self, X):
+        """Validate ``X`` and return every weak learner's predictions on it."""
         check_is_fitted(self, '_model_')
         X = validate_data(self, X, accept_sparse='csc', reset=False, dtype=np.float64)
         predictions = [_prediction(estimator, X.copy(), _round_context(estimator, round_number)).tolist()
                        for estimator, round_number in zip(self.estimators_, self.estimator_rounds_)]
-        return np.asarray(self._model_.predict(predictions, X.shape[0]))
+        return predictions, X.shape[0]
+
+    def predict(self, X):
+        """Return the ensemble's real-valued predictions."""
+        predictions, n_rows = self._weak_predictions(X)
+        return np.asarray(self._model_.predict(predictions, n_rows))
 
 
 def _seed(value):
@@ -979,6 +984,48 @@ class AdaBoostR2Regressor(_BoostRegressor):
 
     def _set_diagnostics(self, native):
         self.weights_ = np.asarray(native.weights)
+
+
+class NGBoostRegressor(_BoostRegressor):
+    """NGBoost with a Normal predictive distribution (Duan et al., 2020).
+
+    The model predicts ``N(mu(x), sigma(x)**2)``; ``predict`` returns the mean
+    ``mu(x)`` and ``predict_std`` the standard deviation ``sigma(x)``. Training
+    starts from the marginal fit (mean and maximum-likelihood standard deviation
+    of ``y``) and minimizes the negative log-likelihood. Each round fits
+    ``estimator`` (default ``RegressionTreeRegressor()``, uniform weights) once to
+    the natural gradient for ``mu`` and once for ``log sigma`` (the ordinary
+    gradient with ``natural_gradient=False``), picks the step by halving from 1
+    until the total negative log-likelihood falls, and scales it by
+    ``shrinkage``. So ``estimators_`` holds two learners per round, the one for
+    ``mu`` first, and ``n_iter_`` counts rounds. ``stop_reason_`` is
+    ``"max_iterations"`` or ``"no_descent"`` (no step lowered the score; that
+    round's learners are not used). ``y`` must not be constant.
+
+    Duan, Avati, Ding, Thai, Basu, Ng, Schuler. NGBoost: Natural Gradient
+    Boosting for Probabilistic Prediction. ICML 2020.
+    https://arxiv.org/abs/1910.03225
+    """
+    _algorithm = 'ngboost'
+
+    def __init__(self, *, estimator=None, natural_gradient=True, shrinkage=0.1, max_iterations=100):
+        self.estimator = estimator
+        self.natural_gradient = natural_gradient
+        self.shrinkage = shrinkage
+        self.max_iterations = max_iterations
+
+    def _options(self):
+        if not isinstance(self.natural_gradient, (bool, np.bool_)):
+            raise ValueError('natural_gradient must be a bool')
+        shrinkage = _finite_real('shrinkage', self.shrinkage)
+        if not 0 < shrinkage <= 1:
+            raise ValueError('shrinkage must lie in (0, 1]')
+        return {'shrinkage': shrinkage, 'natural_gradient': bool(self.natural_gradient)}
+
+    def predict_std(self, X):
+        """Return the predicted standard deviations ``sigma(x)``."""
+        predictions, n_rows = self._weak_predictions(X)
+        return np.asarray(self._model_.predict_std(predictions, n_rows))
 
 
 class FiniteClassClassifier(ClassifierMixin, BaseEstimator):

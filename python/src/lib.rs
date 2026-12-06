@@ -1268,10 +1268,36 @@ struct RegressionModel {
     coefficients: Option<Vec<f64>>,
     #[pyo3(get)]
     weights: Option<Vec<f64>>,
+    // NGBoost: the log standard deviation, over the same weak predictions.
+    log_scale: Option<BoxedRegressor>,
 }
 #[pymethods]
 impl RegressionModel {
+    /// NGBoost's predicted standard deviations `σ(x)`.
+    fn predict_std(&mut self, predictions: Vec<Vec<f64>>, n_rows: usize) -> PyResult<Vec<f64>> {
+        if self.log_scale.is_none() {
+            return Err(PyValueError::new_err(
+                "only NGBoost predicts a standard deviation",
+            ));
+        }
+        let log_sigma = self.evaluate(predictions, n_rows, true)?;
+        Ok(log_sigma.into_iter().map(f64::exp).collect())
+    }
+
     fn predict(&mut self, predictions: Vec<Vec<f64>>, n_rows: usize) -> PyResult<Vec<f64>> {
+        self.evaluate(predictions, n_rows, false)
+    }
+}
+
+impl RegressionModel {
+    /// The model (or, if `scale`, NGBoost's log standard deviation) on
+    /// `n_rows` rows, given every weak hypothesis's predictions on them.
+    fn evaluate(
+        &mut self,
+        predictions: Vec<Vec<f64>>,
+        n_rows: usize,
+        scale: bool,
+    ) -> PyResult<Vec<f64>> {
         if n_rows == 0 || predictions.len() != self.count {
             return Err(PyValueError::new_err(
                 "prediction matrix has incorrect dimensions",
@@ -1282,7 +1308,11 @@ impl RegressionModel {
         }
         let result = catch_unwind(AssertUnwindSafe(|| {
             *self.scores.write().expect("confidence cache poisoned") = predictions;
-            self.model.predict_all(&Features::dummy(n_rows))
+            let model = match (&self.log_scale, scale) {
+                (Some(log_scale), true) => log_scale,
+                _ => &self.model,
+            };
+            model.predict_all(&Features::dummy(n_rows))
         }))
         .map_err(panic_error)?;
         if result.iter().any(|v| !v.is_finite()) {
@@ -1294,13 +1324,20 @@ impl RegressionModel {
     }
 }
 
-/// Fitted regression model, its stop reason, and its diagnostics.
-type FittedRegression = (BoxedRegressor, &'static str, Diagnostics, Option<Vec<f64>>);
+/// Fitted regression model, its stop reason, its diagnostics, AdaBoost.R2's
+/// weights, and NGBoost's log standard deviation.
+type FittedRegression = (
+    BoxedRegressor,
+    &'static str,
+    Diagnostics,
+    Option<Vec<f64>>,
+    Option<BoxedRegressor>,
+);
 
 #[pyfunction]
 #[pyo3(signature = (
     algorithm, y, callback, max_iterations, loss="squared", alpha=0.9, shrinkage=1.0,
-    subsample=1.0, seed=0,
+    subsample=1.0, seed=0, natural_gradient=true,
 ))]
 #[allow(clippy::too_many_arguments)]
 fn train_regression(
@@ -1313,6 +1350,7 @@ fn train_regression(
     shrinkage: f64,
     subsample: f64,
     seed: u64,
+    natural_gradient: bool,
 ) -> PyResult<RegressionModel> {
     if y.is_empty() || y.iter().any(|v| !v.is_finite()) {
         return Err(PyValueError::new_err(
@@ -1334,6 +1372,7 @@ fn train_regression(
     enum Kind {
         Gbm(RegressionLoss),
         R2(R2Loss),
+        Ng,
     }
     let kind = match (algorithm, loss) {
         ("gradient_boosting", "squared") => Kind::Gbm(RegressionLoss::Squared),
@@ -1347,6 +1386,20 @@ fn train_regression(
         ("adaboost_r2", "linear") => Kind::R2(R2Loss::Linear),
         ("adaboost_r2", "square") => Kind::R2(R2Loss::Square),
         ("adaboost_r2", "exponential") => Kind::R2(R2Loss::Exponential),
+        ("ngboost", _) => {
+            // The marginal variance, as `NgBoost::preprocess` computes it;
+            // the library panics when it is 0.
+            let target = sample.target();
+            let m = target.len() as f64;
+            let mean = target.iter().sum::<f64>() / m;
+            let var = target.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / m;
+            if !(var > 0.0 && var.is_finite()) {
+                return Err(PyValueError::new_err(
+                    "NGBoost needs non-constant targets with a finite variance",
+                ));
+            }
+            Kind::Ng
+        }
         ("gradient_boosting" | "adaboost_r2", _) => {
             return Err(PyValueError::new_err("unknown loss"));
         }
@@ -1385,7 +1438,26 @@ fn train_regression(
                     coefficients: Some(f.coefficients.clone()),
                     ..Diagnostics::default()
                 };
-                Ok((Box::new(f), stop, diagnostics, None))
+                Ok((Box::new(f), stop, diagnostics, None, None))
+            }
+            Kind::Ng => {
+                let mut b = NgBoost::init(&sample)
+                    .shrinkage(shrinkage)
+                    .natural_gradient(natural_gradient)
+                    .force_quit_at(n);
+                let mut stop = stop_name(boost_loop(&mut b, &learner, n));
+                if b.numerical_stop_reason().is_some() {
+                    stop = "no_descent";
+                }
+                let f = b.postprocess();
+                let log_scale: BoxedRegressor = Box::new(f.log_scale.clone());
+                Ok((
+                    Box::new(f),
+                    stop,
+                    Diagnostics::default(),
+                    None,
+                    Some(log_scale),
+                ))
             }
             Kind::R2(loss) => {
                 let mut b = AdaBoostR2::init(&sample)
@@ -1401,14 +1473,14 @@ fn train_regression(
                 };
                 let f = b.postprocess();
                 let weights = Some(f.weights.clone());
-                Ok((Box::new(f), stop, Diagnostics::default(), weights))
+                Ok((Box::new(f), stop, Diagnostics::default(), weights, None))
             }
         }
     }));
     if let Some(error) = learner.error.into_inner() {
         return Err(error);
     }
-    let (model, stop_reason, diagnostics, weights) = result.map_err(panic_error)??;
+    let (model, stop_reason, diagnostics, weights, log_scale) = result.map_err(panic_error)??;
     let count = learner
         .scores
         .read()
@@ -1418,11 +1490,17 @@ fn train_regression(
         model,
         scores: learner.scores,
         count,
-        n_iterations: count,
+        // NGBoost calls the weak learner twice per round.
+        n_iterations: if log_scale.is_some() {
+            count / 2
+        } else {
+            count
+        },
         stop_reason: stop_reason.to_string(),
         intercept: diagnostics.intercept,
         coefficients: diagnostics.coefficients,
         weights,
+        log_scale,
     })
 }
 

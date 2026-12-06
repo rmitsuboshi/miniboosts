@@ -9,7 +9,7 @@ from ._estimators import (
     NaiveBayesClassifier, RBFClassifier, FiniteClassClassifier, RegressionTreeRegressor,
     PredictionAdapter, MajorityOfFiveClassifier, LarsenRitzertClassifier,
     BoostedLearnerClassifier, TwoLayerNetworkClassifier,
-    GradientBoostingRegressor, AdaBoostR2Regressor,
+    GradientBoostingRegressor, AdaBoostR2Regressor, NGBoostRegressor,
 )
 
 __version__ = '0.6.0'
@@ -23,5 +23,5 @@ __all__ = [
     'NaiveBayesClassifier', 'RBFClassifier', 'FiniteClassClassifier', 'RegressionTreeRegressor',
     'PredictionAdapter', 'MajorityOfFiveClassifier', 'LarsenRitzertClassifier',
     'BoostedLearnerClassifier', 'TwoLayerNetworkClassifier',
-    'GradientBoostingRegressor', 'AdaBoostR2Regressor',
+    'GradientBoostingRegressor', 'AdaBoostR2Regressor', 'NGBoostRegressor',
 ]
