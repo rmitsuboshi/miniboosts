@@ -134,6 +134,25 @@ for the standard deviation.
 `AdditiveModel` is both a `Classifier` and a `Regressor`; with both traits in
 scope, call `Regressor::predict(&f, ...)`.
 
+## New: multi-class boosters
+
+`AdaBoostM1` and `AdaBoostM2` (Freund and Schapire, 1997) and `Samme` (Zhu et
+al., 2009) train on a `Sample<Multiclass>`, whose labels are class indices
+`0..K`. `from_dense`, `with_labels`, and `set_target` accept them only if every
+class occurs; for other label values, or a split that may lack a class, make a
+`MulticlassEncoding` from the whole data and use
+`Features::set_multiclass_target` or `Features::with_multiclass_labels`.
+
+- Problems: `Weighted<Multiclass>` (a distribution over the examples; M1,
+  SAMME) and `CostSensitive` (a `CostMatrix`, one cost per example and class;
+  M2).
+- Weak learners: `MulticlassTree` for the former; `CostSensitiveTree`, or any
+  binary weak learner through `PerClass`, for the latter. `DecisionTree` stays
+  binary.
+- Hypotheses: the traits `MulticlassClassifier` (predicts a class) and
+  `LabelScorer` (scores each class), and the outputs `WeightedPlurality` and
+  `WeightedScores`, which implement both.
+
 ## Module paths
 
 Boosters are grouped by the task they solve:

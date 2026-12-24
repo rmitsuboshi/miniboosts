@@ -12,9 +12,9 @@ pub mod weak_learners;
 pub mod prelude;
 
 pub use crate::core::{
-    Binary, BinaryEncoding, Booster, Classifier, DynWeakLearner, Features, Label, LabelScorer,
-    Multiclass, MulticlassClassifier, MulticlassEncoding, MulticlassTarget, Problem, Real,
-    Regressor, Sample, SampleReader, WeakLearner, Weighted,
+    Binary, BinaryEncoding, Booster, Classifier, CostMatrix, CostSensitive, DynWeakLearner,
+    Features, Label, LabelScorer, Multiclass, MulticlassClassifier, MulticlassEncoding,
+    MulticlassTarget, Problem, Real, Regressor, Sample, SampleReader, WeakLearner, Weighted,
 };
 pub use crate::hypotheses::{
     AdditiveModel, MajorityVote, NaiveAggregation, NormalModel, ScoreLink, WeightedMajority,
@@ -42,6 +42,9 @@ pub use crate::boosters::binary::softboost::SoftBoost;
 pub use crate::boosters::binary::sparsiboost::SparsiBoost;
 pub use crate::boosters::binary::subsample_majority::{LarsenRitzert, MajorityOfFive};
 pub use crate::boosters::binary::totalboost::TotalBoost;
+pub use crate::boosters::multiclass::adaboost_m1::AdaBoostM1;
+pub use crate::boosters::multiclass::adaboost_m2::AdaBoostM2;
+pub use crate::boosters::multiclass::samme::Samme;
 pub use crate::boosters::regression::adaboost_r2::{AdaBoostR2, R2Loss};
 pub use crate::boosters::regression::gradient_boosting::{
     GradientBoostingRegression, RegressionLoss,
@@ -55,10 +58,17 @@ pub use crate::weak_learners::linear::{
 };
 pub use crate::weak_learners::naive_bayes::{NaiveBayes, NaiveBayesClassifier};
 pub use crate::weak_learners::neural_network::{TwoLayerNetwork, TwoLayerNetworkClassifier};
+pub use crate::weak_learners::per_class::{OneClassScorer, PerClass};
 pub use crate::weak_learners::rbf::{RbfClassBuilder, RbfHypothesis};
+pub use crate::weak_learners::tree::cost_sensitive_tree::{
+    CostSensitiveTree, CostSensitiveTreeBuilder,
+};
 pub use crate::weak_learners::tree::decision_tree::{
     DecisionTree, DecisionTreeBuilder, DecisionTreeClassifier, LeafConfidence, SplitBy, node,
     split_by,
+};
+pub use crate::weak_learners::tree::multiclass_tree::{
+    ClassNode, MulticlassTree, MulticlassTreeBuilder, MulticlassTreeClassifier,
 };
 pub use crate::weak_learners::tree::regression_tree::{
     RegressionTree, RegressionTreeBuilder, RegressionTreeRegressor,

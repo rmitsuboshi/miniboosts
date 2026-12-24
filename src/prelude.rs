@@ -9,17 +9,21 @@
 //!   [`GraphSeparationBoosting`], [`LogitBoost`], [`LpBoost`], [`MadaBoost`],
 //!   [`MlpBoost`], [`RobustBoost`], [`SmoothBoost`], [`SoftBoost`],
 //!   [`SparsiBoost`], [`TotalBoost`]), the sub-sample majorities
-//!   [`MajorityOfFive`] and [`LarsenRitzert`], and the regression boosters
+//!   [`MajorityOfFive`] and [`LarsenRitzert`], the multi-class boosters
+//!   [`AdaBoostM1`], [`AdaBoostM2`], and [`Samme`], and the regression boosters
 //!   [`AdaBoostR2`] with [`R2Loss`], [`GradientBoostingRegression`] with
 //!   [`RegressionLoss`], and [`NgBoost`];
 //! - the weak learners' entry points: the decision tree's
 //!   [`DecisionTreeBuilder`], [`SplitBy`], and [`LeafConfidence`], [`FiniteClass`],
 //!   [`RbfClassBuilder`], [`BoundedLinear`], [`LogisticRegression`] with
 //!   [`LinearOutput`], [`NaiveBayes`], [`RegressionTreeBuilder`],
+//!   [`MulticlassTreeBuilder`], [`CostSensitiveTreeBuilder`], [`PerClass`],
 //!   [`TwoLayerNetwork`], [`WeakLearnerUnion`], and [`BoostedLearner`].
 //!
 //! It does **not** import [`Sample`](crate::Sample),
-//! [`Regressor`](crate::Regressor), the combined hypotheses
+//! [`Regressor`](crate::Regressor),
+//! [`MulticlassClassifier`](crate::MulticlassClassifier),
+//! [`LabelScorer`](crate::LabelScorer), the combined hypotheses
 //! ([`WeightedMajority`](crate::WeightedMajority),
 //! [`NaiveAggregation`](crate::NaiveAggregation)), or the logging types;
 //! import those from the crate root.
@@ -52,7 +56,7 @@
 //! ```
 
 pub use crate::core::{
-    Binary, Booster, Classifier, Features, Real, SampleReader, WeakLearner, Weighted,
+    Binary, Booster, Classifier, Features, Multiclass, Real, SampleReader, WeakLearner, Weighted,
 };
 
 pub use crate::boosters::binary::adaboost::AdaBoost;
@@ -74,6 +78,9 @@ pub use crate::boosters::binary::softboost::SoftBoost;
 pub use crate::boosters::binary::sparsiboost::SparsiBoost;
 pub use crate::boosters::binary::subsample_majority::{LarsenRitzert, MajorityOfFive};
 pub use crate::boosters::binary::totalboost::TotalBoost;
+pub use crate::boosters::multiclass::adaboost_m1::AdaBoostM1;
+pub use crate::boosters::multiclass::adaboost_m2::AdaBoostM2;
+pub use crate::boosters::multiclass::samme::Samme;
 pub use crate::boosters::regression::adaboost_r2::{AdaBoostR2, R2Loss};
 pub use crate::boosters::regression::gradient_boosting::{
     GradientBoostingRegression, RegressionLoss,
@@ -84,7 +91,10 @@ pub use crate::weak_learners::finite_class::FiniteClass;
 pub use crate::weak_learners::linear::{BoundedLinear, LinearOutput, LogisticRegression};
 pub use crate::weak_learners::naive_bayes::NaiveBayes;
 pub use crate::weak_learners::neural_network::TwoLayerNetwork;
+pub use crate::weak_learners::per_class::PerClass;
 pub use crate::weak_learners::rbf::RbfClassBuilder;
+pub use crate::weak_learners::tree::cost_sensitive_tree::CostSensitiveTreeBuilder;
 pub use crate::weak_learners::tree::decision_tree::{DecisionTreeBuilder, LeafConfidence, SplitBy};
+pub use crate::weak_learners::tree::multiclass_tree::MulticlassTreeBuilder;
 pub use crate::weak_learners::tree::regression_tree::RegressionTreeBuilder;
 pub use crate::weak_learners::union::WeakLearnerUnion;

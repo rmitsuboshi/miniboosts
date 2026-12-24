@@ -181,6 +181,15 @@ Import these types from `miniboosts` or `miniboosts::prelude`:
 | `MajorityOfFive` | [Høgsgaard, Larsen, and Mathiasen][majorityoffive] |
 | `LarsenRitzert` | [Larsen and Ritzert][larsenritzert] |
 
+Multi-class boosters take a `Sample<Multiclass>` (class indices `0..K`; map other
+labels with `MulticlassEncoding`) and return a `MulticlassClassifier`:
+
+| Type | Source |
+| --- | --- |
+| `AdaBoostM1` (needs weak classifiers with error below 1/2) | [Freund and Schapire][adaboost] |
+| `AdaBoostM2` (pseudo-loss; the weak learner receives a cost per example and class) | [Freund and Schapire][adaboost] |
+| `Samme` (needs error below 1 - 1/K; no training-error bound) | [Zhu, Zou, Rosset, and Hastie][samme] |
+
 Regression boosters take a `Sample<Real>` (any finite targets) and return a
 `Regressor`:
 
@@ -209,7 +218,10 @@ Bayes), `TwoLayerNetwork` (a network with one hidden layer trained with
 [Adam][adam] or [ADOPT][adopt], negated if its edge is negative and retrained
 if its edge is too small, with no edge guarantee), and `RegressionTreeBuilder` (a weighted least-squares regression tree for
 `GradientBoosting` and `LogitBoost`, which fit real-valued responses and return
-an `AdditiveModel`). `WeakLearnerUnion` runs several of these learners and returns
+an `AdditiveModel`). For `K` classes, `MulticlassTreeBuilder` grows a weighted
+classification tree (AdaBoost.M1, SAMME), `CostSensitiveTreeBuilder` a tree of least
+total cost (AdaBoost.M2), and `PerClass` uses any binary weak learner for
+AdaBoost.M2. `WeakLearnerUnion` runs several of these learners and returns
 the candidate with the largest edge in each round. `BoostedLearner` turns a
 booster with its weak learner into a weak learner: it runs the booster on rows
 resampled from the distribution, so boosters can be nested. Implement
@@ -322,6 +334,7 @@ MiniBoosts is licensed under [MIT](https://github.com/rmitsuboshi/miniboosts/blo
 [arcgv]: https://doi.org/10.1162/089976699300016106
 [bbm]: https://doi.org/10.1006/inco.1995.1136
 [brownboost]: https://doi.org/10.1023/A:1010852229904
+[samme]: https://doi.org/10.4310/SII.2009.v2.n3.a8
 [robustboost]: https://arxiv.org/abs/0905.2138
 [gbm]: https://doi.org/10.1214/aos/1013203451
 [stochasticgbm]: https://doi.org/10.1016/S0167-9473(01)00065-2

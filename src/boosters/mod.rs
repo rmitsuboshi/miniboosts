@@ -7,10 +7,12 @@
 //! are fixed by the problem it poses ([`Booster::Problem`](crate::core::Booster::Problem)).
 //!
 //! - [`binary`]: binary classification with labels `-1` and `+1`.
+//! - [`multiclass`]: classification with `K` classes.
 //! - [`regression`]: regression with real-valued targets.
 //!
 //! All boosters are also exported at the crate root and in the prelude.
 
 pub mod binary;
 pub(crate) mod line_search;
+pub mod multiclass;
 pub mod regression;

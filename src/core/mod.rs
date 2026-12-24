@@ -7,7 +7,8 @@
 //! - [`Label`] ([`Binary`], [`Real`], [`Multiclass`]), [`BinaryEncoding`], and
 //!   [`MulticlassEncoding`]: what a target means, checked when a sample is
 //!   made, and maps from other label values to `±1` or class indices.
-//! - [`Problem`] ([`Weighted`]): what a booster asks of its weak learner.
+//! - [`Problem`] ([`Weighted`], [`CostSensitive`] with its [`CostMatrix`]):
+//!   what a booster asks of its weak learner.
 //! - [`Booster`] and
 //!   [`WeakLearner`]: the two players of the
 //!   boosting protocol, matched by their problem, and [`DynWeakLearner`], a
@@ -31,6 +32,7 @@
 
 pub mod booster;
 pub mod constants;
+pub mod cost_matrix;
 pub mod hypothesis;
 pub mod label;
 pub mod problem;
@@ -40,12 +42,13 @@ pub mod weak_learner;
 
 pub use tools::{binning, checkers, helpers, tree};
 
+pub use cost_matrix::CostMatrix;
 pub use label::{
     Binary, BinaryEncoding, Label, Multiclass, MulticlassEncoding, MulticlassTarget, Real,
 };
 pub use sample::{Feature, Features, Sample, SampleReader};
 
-pub use problem::{Problem, Weighted};
+pub use problem::{CostSensitive, Problem, Weighted};
 pub use weak_learner::{DynWeakLearner, WeakLearner};
 
 pub use booster::Booster;
