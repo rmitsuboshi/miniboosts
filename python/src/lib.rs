@@ -2,8 +2,8 @@
 //! independently fitted weak hypotheses as batches of confidence values (or,
 //! for boosters with regression weak learners, of real-valued predictions).
 use miniboosts::{
-    Adam, AdaptiveOptimizer, Adopt, Classifier, FwUpdateRule, RegressionTreeRegressor, Regressor,
-    Sample, WeightedMajority,
+    Adam, AdaptiveOptimizer, Adopt, Binary, Classifier, Features, FwUpdateRule, Label, Real,
+    RegressionTreeRegressor, Regressor, Sample, Weighted, WeightedMajority,
     prelude::*,
     weak_learners::boosted::resample,
     weak_learners::neural_network::{Activation, NetworkLoss, NetworkOutput},
@@ -58,9 +58,8 @@ enum Matrix {
     Dense(Vec<Vec<f64>>),
 }
 impl Matrix {
-    /// Validates the matrix (shape, finite values, sorted CSC rows) and the
-    /// target, if any.
-    fn sample(&self, target: Option<&[f64]>) -> PyResult<Sample> {
+    /// Validates the matrix (shape, finite values, sorted CSC rows).
+    fn features(&self) -> PyResult<Features> {
         match self {
             Self::DenseBytes(n_rows, n_features, values) => {
                 if values.len() % 8 != 0 {
@@ -73,21 +72,28 @@ impl Matrix {
                         "the dense buffer does not match the matrix shape",
                     ));
                 }
-                Sample::from_columns(transpose(values, *n_rows, *n_features), target)
+                Features::from_columns(transpose(values, *n_rows, *n_features))
             }
-            Self::CscBytes(n_rows, indptr, indices, data) => Sample::from_csc(
+            Self::CscBytes(n_rows, indptr, indices, data) => Features::from_csc(
                 *n_rows,
                 &offsets(indptr)?,
                 &offsets(indices)?,
                 &floats(whole_words(data)?),
-                target,
             ),
             Self::Csc(n_rows, indptr, indices, data) => {
-                Sample::from_csc(*n_rows, indptr, indices, data, target)
+                Features::from_csc(*n_rows, indptr, indices, data)
             }
-            Self::Dense(rows) => Sample::from_dense(rows, target),
+            Self::Dense(rows) => Features::from_dense(rows),
         }
         .map_err(PyValueError::new_err)
+    }
+
+    /// Validates the matrix and the target, which must be valid labels of
+    /// type `L` (one per row).
+    fn sample<L: Label>(&self, target: &[f64]) -> PyResult<Sample<L>> {
+        self.features()?
+            .with_labels(target.to_vec())
+            .map_err(PyValueError::new_err)
     }
 }
 
@@ -156,13 +162,13 @@ impl PartialEq for Hypothesis {
     }
 }
 impl Classifier for Hypothesis {
-    fn confidence(&self, _: &Sample, row: usize) -> f64 {
+    fn confidence(&self, _: &Features, row: usize) -> f64 {
         self.scores.read().expect("confidence cache poisoned")[self.index][row]
     }
 }
 // The same cache serves regression weak learners; only validation differs.
 impl Regressor for Hypothesis {
-    fn predict(&self, _: &Sample, row: usize) -> f64 {
+    fn predict(&self, _: &Features, row: usize) -> f64 {
         self.scores.read().expect("confidence cache poisoned")[self.index][row]
     }
 }
@@ -176,9 +182,11 @@ struct CallbackLearner {
     // need to be finite.
     bounded: bool,
 }
-impl WeakLearner for CallbackLearner {
+// One callback serves binary boosters (labels) and gradient boosting and
+// LogitBoost (working responses): Python receives the target either way.
+impl<L: Label<Target = Vec<f64>>> WeakLearner<Weighted<L>> for CallbackLearner {
     type Hypothesis = Hypothesis;
-    fn produce(&self, sample: &Sample, dist: &[f64]) -> Hypothesis {
+    fn produce(&self, sample: &Sample<L>, dist: &[f64]) -> Hypothesis {
         let result = Python::attach(|py| {
             py.check_signals()?;
             let values: Vec<f64> = self
@@ -336,11 +344,11 @@ type Fitted = (BoxedClassifier, &'static str, Diagnostics);
 
 /// Runs at most `limit` boosting steps; returns whether the algorithm stopped
 /// by itself (`ControlFlow::Break`) rather than at the limit.
-fn boost_loop<B: Booster<Hypothesis>>(
-    booster: &mut B,
-    learner: &CallbackLearner,
-    limit: usize,
-) -> bool {
+fn boost_loop<B>(booster: &mut B, learner: &CallbackLearner, limit: usize) -> bool
+where
+    B: Booster<Hypothesis>,
+    CallbackLearner: WeakLearner<B::Problem, Hypothesis = Hypothesis>,
+{
     booster.preprocess();
     for round in 1..=limit {
         learner.round.set(round);
@@ -363,6 +371,7 @@ fn plain<B>(mut booster: B, learner: &CallbackLearner, limit: usize) -> PyResult
 where
     B: Booster<Hypothesis>,
     B::Output: Classifier + Send + Sync + 'static,
+    CallbackLearner: WeakLearner<B::Problem, Hypothesis = Hypothesis>,
 {
     let stop = stop_name(boost_loop(&mut booster, learner, limit));
     Ok((
@@ -380,7 +389,7 @@ fn sparsify_first_stage<B>(
     limit: usize,
 ) -> PyResult<Fitted>
 where
-    B: Booster<Hypothesis, Output = WeightedMajority<Hypothesis>>,
+    B: Booster<Hypothesis, Problem = Weighted<Binary>, Output = WeightedMajority<Hypothesis>>,
 {
     let stop = stop_name(boost_loop(&mut booster, learner, limit));
     let f = booster.postprocess();
@@ -430,7 +439,6 @@ fn train(
             "target must be finite and have at least one value",
         ));
     }
-    let sample = Sample::dummy(y.len()).with_target(y.clone());
     if max_iterations == Some(0) {
         return Err(PyValueError::new_err("max_iterations must be positive"));
     }
@@ -439,6 +447,9 @@ fn train(
         return Err(PyValueError::new_err("max_iterations is required"));
     }
     check_labels(&y)?;
+    let sample = Features::dummy(y.len())
+        .with_labels::<Binary>(y.clone())
+        .map_err(PyValueError::new_err)?;
     if algorithm == "sparsiboost" && first_stage != "adaboostv" {
         if !matches!(
             first_stage,
@@ -778,11 +789,11 @@ struct NativeClassifier {
 #[pymethods]
 impl NativeClassifier {
     fn decision_function(&self, x: Matrix) -> PyResult<Vec<f64>> {
-        let sample = x.sample(None)?;
-        if sample.shape().1 != self.n_features {
+        let features = x.features()?;
+        if features.shape().1 != self.n_features {
             return Err(PyValueError::new_err("incorrect feature count"));
         }
-        catch_unwind(AssertUnwindSafe(|| self.model.confidence_all(&sample))).map_err(panic_error)
+        catch_unwind(AssertUnwindSafe(|| self.model.confidence_all(&features))).map_err(panic_error)
     }
 }
 
@@ -795,8 +806,11 @@ fn fit_native<H: Send>(
     weights: Vec<f64>,
     fit: impl FnOnce(&Sample, &[f64]) -> H + Send,
 ) -> PyResult<(H, usize)> {
-    let sample = x.sample(Some(&y))?;
+    // Validate as real values first, so a malformed target is reported
+    // before the label check, as before typed labels.
+    let sample = x.sample::<Real>(&y)?;
     check_labels(&y)?;
+    let sample = sample.with_target::<Binary>(y.clone());
     check_distribution(&weights, y.len())?;
     let n_features = sample.shape().1;
     let h = py
@@ -1088,8 +1102,9 @@ fn select_finite_class(
 ) -> PyResult<(usize, f64, bool)> {
     // The table ignores features; one constant column gives the sample shape.
     let rows = vec![vec![0.0]; y.len()];
-    let sample = Sample::from_dense(&rows, Some(&y)).map_err(PyValueError::new_err)?;
+    let sample = Sample::<Real>::from_dense(&rows, &y).map_err(PyValueError::new_err)?;
     check_labels(&y)?;
+    let sample = sample.with_target::<Binary>(y.clone());
     check_distribution(&weights, y.len())?;
     if columns.is_empty() {
         return Err(PyValueError::new_err(
@@ -1195,11 +1210,11 @@ struct NativeRegressor {
 #[pymethods]
 impl NativeRegressor {
     fn predict(&self, x: Matrix) -> PyResult<Vec<f64>> {
-        let sample = x.sample(None)?;
-        if sample.shape().1 != self.n_features {
+        let features = x.features()?;
+        if features.shape().1 != self.n_features {
             return Err(PyValueError::new_err("incorrect feature count"));
         }
-        catch_unwind(AssertUnwindSafe(|| self.model.predict_all(&sample))).map_err(panic_error)
+        catch_unwind(AssertUnwindSafe(|| self.model.predict_all(&features))).map_err(panic_error)
     }
 }
 
@@ -1214,7 +1229,7 @@ fn fit_regression_tree(
     n_bins: Option<usize>,
 ) -> PyResult<NativeRegressor> {
     // Targets are real values, so only finiteness is checked (by `Matrix::sample`).
-    let sample = x.sample(Some(&y))?;
+    let sample = x.sample::<Real>(&y)?;
     check_distribution(&weights, y.len())?;
     if n_bins == Some(0) {
         return Err(PyValueError::new_err("n_bins must be positive"));

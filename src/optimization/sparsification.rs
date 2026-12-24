@@ -349,9 +349,9 @@ pub fn max_margin_change(columns: &[Vec<f64>], before: &[f64], after: &[f64]) ->
 /// # let csv = b"x,y,class\n\
 /// #     -2,1,-1\n-1,-2,-1\n1,-3,-1\n-3,2,-1\n0,-1,-1\n-2,-1,-1\n\
 /// #     2,1,1\n1,2,1\n-1,3,1\n3,-1,1\n0,2,1\n2,2,1\n";
-/// # let sample = Sample::from_reader(BufReader::new(&csv[..]), true)
+/// # let sample = Features::from_reader(BufReader::new(&csv[..]), true)
 /// #     .unwrap()
-/// #     .set_target("class");
+/// #     .set_target("class").unwrap();
 /// let tree = DecisionTreeBuilder::new(&sample).max_depth(1).build();
 /// let f = AdaBoost::init(&sample).force_quit_at(30).run(&tree);
 ///

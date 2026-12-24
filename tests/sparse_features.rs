@@ -52,7 +52,7 @@ fn dist() -> Vec<f64> {
 }
 
 fn dense_sample() -> Sample {
-    Sample::from_dense(&rows(), Some(&target())).unwrap()
+    Sample::from_dense(&rows(), &target()).unwrap()
 }
 
 /// The same data as [`dense_sample`], written as SVMlight and read back.

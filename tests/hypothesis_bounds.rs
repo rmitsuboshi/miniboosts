@@ -8,7 +8,7 @@ use std::io::BufReader;
 struct Threshold(f64);
 
 impl Classifier for Threshold {
-    fn confidence(&self, sample: &Sample, row: usize) -> f64 {
+    fn confidence(&self, sample: &Features, row: usize) -> f64 {
         if sample["x"][row] < self.0 { -1.0 } else { 1.0 }
     }
 }
@@ -27,12 +27,13 @@ impl WeakLearner for ThresholdLearner {
 
 #[test]
 fn corrective_erlpboost_and_mlpboost_need_only_clone() {
-    let sample = Sample::from_reader(
+    let sample = Features::from_reader(
         BufReader::new(&b"x,class\n-2,-1\n-1,-1\n1,1\n2,1\n"[..]),
         true,
     )
     .unwrap()
-    .set_target("class");
+    .set_target("class")
+    .unwrap();
     let f = CorrectiveErlpBoost::init(&sample)
         .tolerance(0.1)
         .run(&ThresholdLearner);

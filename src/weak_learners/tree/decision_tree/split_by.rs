@@ -83,13 +83,13 @@ impl Add for Score {
 /// optimum of every criterion, so every variant yields a perfect stump.
 /// ```
 /// use std::io::BufReader;
-/// use miniboosts::{Classifier, DecisionTreeBuilder, Sample, SplitBy, WeakLearner};
+/// use miniboosts::{Classifier, DecisionTreeBuilder, Features, Sample, SplitBy, WeakLearner};
 ///
 /// // `x` separates the classes; `y` carries no information about them.
 /// let csv = b"x,y,class\n-2,0,-1\n-1,1,-1\n-1,-1,-1\n1,0,1\n2,1,1\n1,-1,1\n";
-/// let sample = Sample::from_reader(BufReader::new(&csv[..]), true)
+/// let sample = Features::from_reader(BufReader::new(&csv[..]), true)
 ///     .unwrap()
-///     .set_target("class");
+///     .set_target("class").unwrap();
 /// let uniform = vec![1.0 / 6.0; 6];
 ///
 /// for split_by in [SplitBy::Entropy, SplitBy::Edge, SplitBy::Gini, SplitBy::Twoing] {
@@ -440,6 +440,8 @@ fn twoing_score(labels: &HashSet<i32>, left: &HashMap<i32, f64>, right: &HashMap
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[allow(unused_imports)]
+    use crate::Features;
     use crate::core::Feature;
     use std::io::BufReader;
 
@@ -474,9 +476,10 @@ mod tests {
         0.9,0.9,-1.0\n\
         1.0,0.9,-1.0";
         let reader = BufReader::new(&csv[..]);
-        Sample::from_reader(reader, true)
+        Features::from_reader(reader, true)
             .unwrap()
             .set_target("class")
+            .unwrap()
     }
 
     fn data_01() -> (Feature, Vec<f64>, Vec<usize>, Vec<f64>, Bins) {

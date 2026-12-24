@@ -1,6 +1,6 @@
 //! [`DecisionTreeClassifier`]: the hypothesis returned by
 //! [`crate::DecisionTree`].
-use crate::core::{Classifier, Sample};
+use crate::core::{Classifier, Features};
 
 use crate::weak_learners::tree::decision_tree::node::*;
 use serde::{Deserialize, Serialize};
@@ -23,18 +23,18 @@ use std::path::Path;
 /// Predict on new data that has the same feature names as the training data.
 /// ```
 /// use std::io::BufReader;
-/// use miniboosts::{Classifier, DecisionTreeBuilder, Sample, WeakLearner};
+/// use miniboosts::{Classifier, DecisionTreeBuilder, Features, Sample, WeakLearner};
 ///
 /// let train = b"x,class\n-2,-1\n-1,-1\n1,1\n2,1\n";
-/// let train = Sample::from_reader(BufReader::new(&train[..]), true)
+/// let train = Features::from_reader(BufReader::new(&train[..]), true)
 ///     .unwrap()
-///     .set_target("class");
+///     .set_target("class").unwrap();
 /// let tree = DecisionTreeBuilder::new(&train).max_depth(1).build();
 /// let h = tree.produce(&train, &[0.25; 4]);
 ///
 /// // Unlabeled data: no `set_target` is needed for prediction.
 /// let new = b"x\n-5\n0.7\n10\n";
-/// let new = Sample::from_reader(BufReader::new(&new[..]), true).unwrap();
+/// let new = Features::from_reader(BufReader::new(&new[..]), true).unwrap();
 /// // The learned threshold lies in (-1, 1].
 /// assert_eq!(h.predict(&new, 0), -1);
 /// assert_eq!(h.predict(&new, 2), 1);
@@ -53,15 +53,15 @@ impl From<Box<Node>> for DecisionTreeClassifier {
 }
 
 impl Classifier for DecisionTreeClassifier {
-    fn confidence(&self, sample: &Sample, row: usize) -> f64 {
+    fn confidence(&self, sample: &Features, row: usize) -> f64 {
         self.root.confidence(sample, row)
     }
 
-    fn confidence_all(&self, sample: &Sample) -> Vec<f64> {
+    fn confidence_all(&self, sample: &Features) -> Vec<f64> {
         self.root.confidence_all(sample)
     }
 
-    fn predict_all(&self, sample: &Sample) -> Vec<i64> {
+    fn predict_all(&self, sample: &Features) -> Vec<i64> {
         self.root.predict_all(sample)
     }
 }
@@ -82,12 +82,12 @@ impl DecisionTreeClassifier {
     /// # Examples
     /// ```
     /// use std::io::BufReader;
-    /// use miniboosts::{DecisionTreeBuilder, Sample, WeakLearner};
+    /// use miniboosts::{DecisionTreeBuilder, Features, Sample, WeakLearner};
     ///
     /// let csv = b"x,class\n-2,-1\n-1,-1\n1,1\n2,1\n";
-    /// let sample = Sample::from_reader(BufReader::new(&csv[..]), true)
+    /// let sample = Features::from_reader(BufReader::new(&csv[..]), true)
     ///     .unwrap()
-    ///     .set_target("class");
+    ///     .set_target("class").unwrap();
     /// let tree = DecisionTreeBuilder::new(&sample).max_depth(1).build();
     /// let h = tree.produce(&sample, &[0.25; 4]);
     ///

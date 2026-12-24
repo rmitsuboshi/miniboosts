@@ -131,14 +131,14 @@ use std::iter;
 /// so the smallest margin is at most `1/3`, attained only by
 /// `w = (1/3, 1/3, 1/3)`. With `ν = 1` the objective is the smallest margin.
 /// ```
-/// use miniboosts::{Classifier, Sample};
+/// use miniboosts::{Classifier, Features, Sample};
 ///
 /// /// A hypothesis with fixed margins `y_i h(x_i)`, one per example.
 /// struct Fixed([f64; 4]);
 ///
 /// impl Classifier for Fixed {
-///     fn confidence(&self, sample: &Sample, row: usize) -> f64 {
-///         self.0[row] * sample.target()[row]
+///     fn confidence(&self, _: &Features, row: usize) -> f64 {
+///         self.0[row] * (if row < 2 { 1.0 } else { -1.0 })
 ///     }
 /// }
 ///
@@ -524,14 +524,14 @@ fn build_solver(
 /// observed errors are about `1e-8`; `1e-6` leaves room for the
 /// interior-point method's accuracy.
 /// ```
-/// use miniboosts::{Classifier, Sample};
+/// use miniboosts::{Classifier, Features, Sample};
 ///
 /// /// A hypothesis with fixed margins `y_i h(x_i)`, one per example.
 /// struct Fixed([f64; 4]);
 ///
 /// impl Classifier for Fixed {
-///     fn confidence(&self, sample: &Sample, row: usize) -> f64 {
-///         self.0[row] * sample.target()[row]
+///     fn confidence(&self, _: &Features, row: usize) -> f64 {
+///         self.0[row] * (if row < 2 { 1.0 } else { -1.0 })
 ///     }
 /// }
 ///
@@ -629,11 +629,11 @@ impl<'a> ColumnGeneration<'a> {
     /// Re-initializing discards the columns, so the next solve sees only the
     /// new hypothesis:
     /// ```
-    /// # use miniboosts::{Classifier, Sample};
+    /// # use miniboosts::{Classifier, Features, Sample};
     /// # struct Fixed([f64; 4]);
     /// # impl Classifier for Fixed {
-    /// #     fn confidence(&self, sample: &Sample, row: usize) -> f64 {
-    /// #         self.0[row] * sample.target()[row]
+    /// #     fn confidence(&self, _: &Features, row: usize) -> f64 {
+    /// #         self.0[row] * (if row < 2 { 1.0 } else { -1.0 })
     /// #     }
     /// # }
     /// # let sample = Sample::dummy(4);
@@ -710,11 +710,11 @@ impl<'a> ColumnGeneration<'a> {
     /// Weights are reported in insertion order, one per call; see
     /// [`ColumnGeneration`] for the values.
     /// ```
-    /// # use miniboosts::{Classifier, Sample};
+    /// # use miniboosts::{Classifier, Features, Sample};
     /// # struct Fixed([f64; 4]);
     /// # impl Classifier for Fixed {
-    /// #     fn confidence(&self, sample: &Sample, row: usize) -> f64 {
-    /// #         self.0[row] * sample.target()[row]
+    /// #     fn confidence(&self, _: &Features, row: usize) -> f64 {
+    /// #         self.0[row] * (if row < 2 { 1.0 } else { -1.0 })
     /// #     }
     /// # }
     /// # let sample = Sample::dummy(4);
@@ -842,11 +842,13 @@ impl<'a> ColumnGeneration<'a> {
 #[cfg(test)]
 mod regression_tests {
     use super::*;
+    #[allow(unused_imports)]
+    use crate::Features;
 
     struct Margins([f64; 3]);
     impl Classifier for Margins {
-        fn confidence(&self, sample: &Sample, row: usize) -> f64 {
-            self.0[row] * sample.target()[row]
+        fn confidence(&self, sample: &Features, row: usize) -> f64 {
+            self.0[row] * sample.dummy_label(row)
         }
     }
 

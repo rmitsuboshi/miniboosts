@@ -4,7 +4,7 @@
 //! [`LossValue`], [`Depth`], [`FeatureValue`], [`Mass`], [`Target`]) that
 //! make tree code self-describing. [`Splitter`] is the threshold rule stored
 //! in each branch of a [`crate::DecisionTreeClassifier`].
-use crate::core::Sample;
+use crate::core::Features;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::{cmp, fmt, ops};
@@ -263,11 +263,11 @@ pub enum LeftRight {
 ///
 /// # Examples
 /// ```
-/// use miniboosts::Sample;
+/// use miniboosts::{Features, Sample};
 /// use miniboosts::core::tree::{LeftRight, Splitter};
 ///
 /// let rows = vec![vec![0.0], vec![0.5], vec![f64::MAX]];
-/// let sample = Sample::from_dense(&rows, None).unwrap();
+/// let sample = Features::from_dense(&rows).unwrap();
 /// let rule = Splitter::new("feature_0", 0.5);
 /// assert_eq!(rule.split(&sample, 0), LeftRight::Left);
 /// assert_eq!(rule.split(&sample, 1), LeftRight::Right); // ties go right
@@ -297,7 +297,7 @@ impl Splitter {
     /// Panics if `sample` has no feature named `self.feature`, or if `row` is
     /// out of bounds for a dense feature.
     #[inline]
-    pub fn split(&self, sample: &Sample, row: usize) -> LeftRight {
+    pub fn split(&self, sample: &Features, row: usize) -> LeftRight {
         let name = &self.feature;
 
         let value = sample[name][row];

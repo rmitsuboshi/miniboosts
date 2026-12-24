@@ -1,16 +1,22 @@
 //! The [`Booster`] trait: the booster's side of the boosting protocol.
 
-use crate::core::WeakLearner;
+use crate::core::{Problem, WeakLearner};
 use std::ops::ControlFlow;
 
 /// The booster's side of the boosting protocol.
 ///
 /// Boosting is a repeated game between a **booster** and a
 /// **weak learner** ([`WeakLearner`]). In each round `t = 1, 2, ...`,
-/// 1. the booster chooses a probability distribution `d_t` over the
-///    training examples, and
+/// 1. the booster poses a problem to the weak learner: for the boosters of
+///    this crate, a probability distribution `d_t` over the training examples
+///    ([`Weighted`](crate::Weighted)), and
 /// 2. the weak learner returns a hypothesis `h_t` that is (hopefully) better
 ///    than random guessing with respect to `d_t`.
+///
+/// The problem is the associated type [`Booster::Problem`]; `run` and `boost`
+/// accept exactly the weak learners that implement
+/// [`WeakLearner<Self::Problem>`](WeakLearner), so a mismatched pair (e.g. a
+/// regression tree given to AdaBoost) does not compile.
 ///
 /// After sufficiently many rounds, the booster outputs a combined hypothesis.
 /// A round need not be a single call of the weak learner: a round of
@@ -43,7 +49,8 @@ use std::ops::ControlFlow;
 ///   returns. Callers do not call `boost` again after `Break`.
 /// - The `Break` payload is informational (boosters in this crate return the
 ///   round at which they stopped or their iteration budget); `run` ignores it.
-/// - Distributions passed to the weak learner should be nonnegative, finite,
+/// - Distributions passed to the weak learner (the feedback of a
+///   [`Weighted`](crate::Weighted) problem) should be nonnegative, finite,
 ///   and sum to one. Non-finite values or solver failures must not be
 ///   reported as successful results: panic, or stop and leave the ensemble
 ///   in a well-defined state.
@@ -53,15 +60,22 @@ use std::ops::ControlFlow;
 /// - Boosters must remain independent of concrete weak learners: they may
 ///   rely only on the [`WeakLearner`] interface and the hypothesis type `H`.
 ///
-/// # Required methods
-/// - [`Booster::name`]
-/// - [`Booster::preprocess`]
-/// - [`Booster::boost`]
-/// - [`Booster::postprocess`]
+/// # Writing a booster
+/// Implement exactly these items:
+/// - [`Booster::Output`]: the combined hypothesis;
+/// - [`Booster::Problem`]: what the weak learner is asked each round, e.g.
+///   [`Weighted<Binary>`](crate::Weighted) for a distribution over a
+///   `±1`-labeled sample;
+/// - [`Booster::preprocess`], [`Booster::boost`], and
+///   [`Booster::postprocess`].
 ///
-/// # Provided methods
-/// - [`Booster::info`] (returns `None` by default)
-/// - [`Booster::run`]
+/// Provided, and overridden only if wanted:
+/// - [`Booster::name`] (the type name by default) and [`Booster::info`]
+///   (`None` by default), shown by [`Logger`](crate::Logger);
+/// - [`Booster::run`].
+///
+/// To be logged, a booster also implements
+/// [`CurrentHypothesis`](crate::core::CurrentHypothesis).
 ///
 /// # Examples
 /// A minimal custom booster. It is **not** a real boosting algorithm: it
@@ -89,6 +103,7 @@ use std::ops::ControlFlow;
 ///
 /// impl<H: Classifier + Clone> Booster<H> for UniformAverage<'_, H> {
 ///     type Output = WeightedMajority<H>;
+///     type Problem = Weighted<Binary>;
 ///
 ///     fn name(&self) -> &str {
 ///         "Uniform average"
@@ -100,7 +115,7 @@ use std::ops::ControlFlow;
 ///
 ///     // Validate the sample and reset all per-run state.
 ///     fn preprocess(&mut self) {
-///         self.sample.is_valid_binary_instance();
+///         self.sample.assert_both_classes();
 ///         let n_sample = self.sample.shape().0;
 ///         self.dist = vec![1.0 / n_sample as f64; n_sample];
 ///         self.hypotheses.clear();
@@ -127,9 +142,9 @@ use std::ops::ControlFlow;
 /// }
 ///
 /// let csv = b"x,y,class\n-2,0,-1\n-1,1,-1\n-1,-1,-1\n1,0,1\n2,1,1\n1,-1,1\n";
-/// let sample = Sample::from_reader(BufReader::new(&csv[..]), true)
+/// let sample = Features::from_reader(BufReader::new(&csv[..]), true)
 ///     .unwrap()
-///     .set_target("class");
+///     .set_target("class").unwrap();
 /// let tree = DecisionTreeBuilder::new(&sample).max_depth(1).build();
 ///
 /// let mut booster = UniformAverage::init(&sample, 3);
@@ -144,12 +159,22 @@ use std::ops::ControlFlow;
 /// assert_eq!(f.predict_all(&sample), vec![-1, -1, -1, 1, 1, 1]);
 /// ```
 pub trait Booster<H> {
+    /// What this booster asks of its weak learner each round, e.g.
+    /// [`Weighted<Binary>`](crate::Weighted): a binary sample and a
+    /// distribution over its examples. Only weak learners implementing
+    /// [`WeakLearner<Self::Problem>`](WeakLearner) can be passed to
+    /// [`Booster::run`].
+    type Problem: Problem;
+
     /// The final hypothesis output by the boosting algorithm,
     /// typically a weighted combination of the weak hypotheses `H`.
     type Output;
 
     /// Returns the name of the boosting algorithm, used in logs.
-    fn name(&self) -> &str;
+    /// Defaults to the type name.
+    fn name(&self) -> &str {
+        std::any::type_name::<Self>()
+    }
 
     /// Returns human-readable `(label, value)` pairs describing the booster's
     /// configuration (e.g., tolerance, capping parameter), used in logs.
@@ -177,9 +202,9 @@ pub trait Booster<H> {
     /// use miniboosts::Sample;
     ///
     /// # let csv = b"x,y,class\n-2,0,-1\n-1,1,-1\n-1,-1,-1\n1,0,1\n2,1,1\n1,-1,1\n";
-    /// # let sample = Sample::from_reader(BufReader::new(&csv[..]), true)
+    /// # let sample = Features::from_reader(BufReader::new(&csv[..]), true)
     /// #     .unwrap()
-    /// #     .set_target("class");
+    /// #     .set_target("class").unwrap();
     /// let (train, test) = sample.split([0, 3, 1, 2, 4, 5], 0, 2);
     /// let tree = DecisionTreeBuilder::new(&train).max_depth(1).build();
     /// let mut booster = AdaBoost::init(&train).tolerance(0.1);
@@ -197,9 +222,9 @@ pub trait Booster<H> {
     /// use miniboosts::Sample;
     ///
     /// # let csv = b"x,y,class\n-2,0,-1\n-1,1,-1\n-1,-1,-1\n1,0,1\n2,1,1\n1,-1,1\n";
-    /// # let sample = Sample::from_reader(BufReader::new(&csv[..]), true)
+    /// # let sample = Features::from_reader(BufReader::new(&csv[..]), true)
     /// #     .unwrap()
-    /// #     .set_target("class");
+    /// #     .set_target("class").unwrap();
     /// let tree = DecisionTreeBuilder::new(&sample).max_depth(1).build();
     /// let mut booster = AdaBoost::init(&sample);
     ///
@@ -216,7 +241,7 @@ pub trait Booster<H> {
     /// ```
     fn run<W>(&mut self, weak_learner: &W) -> Self::Output
     where
-        W: WeakLearner<Hypothesis = H>,
+        W: WeakLearner<Self::Problem, Hypothesis = H>,
     {
         self.preprocess();
 
@@ -238,7 +263,7 @@ pub trait Booster<H> {
     /// count.
     fn boost<W>(&mut self, weak_learner: &W, iteration: usize) -> ControlFlow<usize>
     where
-        W: WeakLearner<Hypothesis = H>;
+        W: WeakLearner<Self::Problem, Hypothesis = H>;
 
     /// Builds the final combined hypothesis from the rounds performed.
     fn postprocess(&mut self) -> Self::Output;

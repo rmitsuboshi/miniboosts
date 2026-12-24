@@ -83,7 +83,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 ///         y.push(if a * a + b * b < 2.25 { 1.0 } else { -1.0 });
 ///     }
 /// }
-/// let sample = Sample::from_dense(&rows, Some(&y)).unwrap();
+/// let sample = Sample::from_dense(&rows, &y).unwrap();
 /// let n = y.len();
 ///
 /// let learner = TwoLayerNetwork::new(8).iterations(400).seed(3);
@@ -328,7 +328,7 @@ impl TwoLayerNetwork {
     ///
     /// // Identical inputs with opposite labels: every edge is 0.
     /// let rows = vec![vec![1.0], vec![1.0]];
-    /// let sample = Sample::from_dense(&rows, Some(&[-1.0, 1.0])).unwrap();
+    /// let sample = Sample::from_dense(&rows, &[-1.0, 1.0]).unwrap();
     /// let learner = TwoLayerNetwork::new(2).iterations(5).max_retries(1);
     /// let _ = learner.produce(&sample, &[0.5, 0.5]);
     /// assert_eq!(learner.shortfalls(), 1);

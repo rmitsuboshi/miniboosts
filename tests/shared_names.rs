@@ -15,7 +15,7 @@ fn sample() -> Sample {
         vec![1.5, -0.5],
         vec![2.5, 0.25],
     ];
-    Sample::from_dense(&rows, Some(&[-1.0, -1.0, 1.0, 1.0, 1.0])).unwrap()
+    Sample::from_dense(&rows, &[-1.0, -1.0, 1.0, 1.0, 1.0]).unwrap()
 }
 
 fn same_allocation(a: &[String], b: &[String]) -> bool {

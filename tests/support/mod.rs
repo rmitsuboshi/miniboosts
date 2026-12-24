@@ -1,19 +1,20 @@
-use miniboosts::{Booster, Classifier, CurrentHypothesis, Sample, WeakLearner};
+use miniboosts::{Booster, Classifier, CurrentHypothesis, Features, Sample, WeakLearner};
 use std::io::{BufReader, Cursor};
 
 pub fn separable_sample() -> Sample {
-    Sample::from_reader(
+    Features::from_reader(
         BufReader::new(Cursor::new("x,class\n-2,-1\n-1,-1\n1,1\n2,1\n")),
         true,
     )
     .unwrap()
     .set_target("class")
+    .unwrap()
 }
 
 pub fn check_training<B, W>(mut booster: B, learner: &W, sample: &Sample, max_loss: f64)
 where
     W: WeakLearner,
-    B: Booster<W::Hypothesis>,
+    B: Booster<W::Hypothesis, Problem = miniboosts::Weighted<miniboosts::Binary>>,
     B::Output: Classifier,
 {
     booster.preprocess();
@@ -70,7 +71,7 @@ pub fn outliers_sample() -> Sample {
         rows.push(vec![clip(x), clip(y)]);
         labels.push(if flip { -label } else { label });
     }
-    Sample::from_dense(&rows, Some(&labels)).unwrap()
+    Sample::from_dense(&rows, &labels).unwrap()
 }
 
 /// Runs `booster` for at most `rounds` rounds and builds the current
@@ -80,7 +81,8 @@ pub fn outliers_sample() -> Sample {
 pub fn check_snapshots<B, W>(mut booster: B, learner: &W, sample: &Sample, rounds: usize)
 where
     W: WeakLearner,
-    B: Booster<W::Hypothesis> + CurrentHypothesis,
+    B: Booster<W::Hypothesis, Problem = miniboosts::Weighted<miniboosts::Binary>>
+        + CurrentHypothesis,
     <B as Booster<W::Hypothesis>>::Output: Classifier,
     <B as CurrentHypothesis>::Output: Classifier,
 {

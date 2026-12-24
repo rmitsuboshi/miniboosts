@@ -3,7 +3,8 @@
 use std::io;
 use std::path::Path;
 
-use super::sample_struct::Sample;
+use super::sample_struct::{Features, Sample};
+use crate::core::label::Label;
 
 /// A builder that reads a CSV or SVMlight file into a [`Sample`].
 ///
@@ -26,23 +27,24 @@ use super::sample_struct::Sample;
 /// Blank lines, text after `#`, and `qid:` fields are ignored.
 ///
 /// # Labels
-/// Boosters in this crate perform binary classification and require labels
-/// `-1` and `+1`, with both classes present in the training sample. Labels
-/// are not validated when reading; boosters check them when training starts
-/// (see [`Sample::is_valid_binary_instance`]).
+/// [`SampleReader::read`] returns a [`Sample<L>`] for the label type `L`
+/// ([`Binary`](crate::Binary) by default) and reports labels that are not valid for `L`
+/// (e.g. `{0, 1}` for [`Binary`](crate::Binary)) as an [`io::ErrorKind::InvalidData`] error.
+/// To read other binary labels, read the features with
+/// [`Features::from_reader`] and use [`Features::set_binary_target`].
 ///
 /// # Examples
 /// Read a CSV file with a header row. (The example writes a small file to
 /// the system's temporary directory and removes it afterwards.)
 /// ```
-/// use miniboosts::SampleReader;
+/// use miniboosts::{Sample, SampleReader};
 ///
 /// let path = std::env::temp_dir()
 ///     .join(format!("miniboosts_doc_reader_struct_{}.csv", std::process::id()));
 /// std::fs::write(&path, "x,y,class\n-2,0,-1\n-1,1,-1\n1,0,1\n2,1,1\n").unwrap();
 ///
 /// // Any `AsRef<Path>` works as the path, including a borrowed `&PathBuf`.
-/// let sample = SampleReader::default()
+/// let sample: Sample = SampleReader::default()
 ///     .file(&path)
 ///     .has_header(true)
 ///     .target_feature("class")
@@ -82,13 +84,13 @@ impl<P, S> SampleReader<P, S> {
     /// A CSV file without a header: the columns are named `Feat. [1]`,
     /// `Feat. [2]`, ..., so the label column is selected by such a name.
     /// ```
-    /// use miniboosts::SampleReader;
+    /// use miniboosts::{Sample, SampleReader};
     ///
     /// let path = std::env::temp_dir()
     ///     .join(format!("miniboosts_doc_reader_noheader_{}.csv", std::process::id()));
     /// std::fs::write(&path, "-2,0,-1\n1,0.5,1\n").unwrap();
     ///
-    /// let sample = SampleReader::default()
+    /// let sample: Sample = SampleReader::default()
     ///     .file(&path)
     ///     .has_header(false)
     ///     .target_feature("Feat. [3]")
@@ -119,14 +121,14 @@ where
     /// sparsely, index `k` is named `Feat. [k+1]`, and no target column is
     /// needed because the first token of each line is the label.
     /// ```
-    /// use miniboosts::SampleReader;
+    /// use miniboosts::{Sample, SampleReader};
     ///
     /// let path = std::env::temp_dir()
     ///     .join(format!("miniboosts_doc_reader_svmlight_{}.svm", std::process::id()));
     /// std::fs::write(&path, "-1 1:0.5 3:2.0\n+1 2:1.0\n+1 1:-1.0 3:4.0\n").unwrap();
     ///
     /// // The type of the (unused) target name must still be fixed.
-    /// let sample = SampleReader::<_, &str>::default().file(&path).read().unwrap();
+    /// let sample: Sample = SampleReader::<_, &str>::default().file(&path).read().unwrap();
     /// # std::fs::remove_file(&path).unwrap();
     /// // Index 0 never occurs, so its all-zero column `Feat. [1]` is removed.
     /// assert_eq!(sample.shape(), (3, 3));
@@ -155,13 +157,13 @@ where
     /// The target column may be at any position; it is removed from the
     /// features.
     /// ```
-    /// use miniboosts::SampleReader;
+    /// use miniboosts::{Sample, SampleReader};
     ///
     /// let path = std::env::temp_dir()
     ///     .join(format!("miniboosts_doc_reader_target_{}.csv", std::process::id()));
     /// std::fs::write(&path, "label,x\n1,0.5\n-1,-0.5\n").unwrap();
     ///
-    /// let sample = SampleReader::default()
+    /// let sample: Sample = SampleReader::default()
     ///     .file(&path)
     ///     .has_header(true)
     ///     .target_feature("label")
@@ -184,16 +186,17 @@ where
     P: AsRef<Path>,
     S: AsRef<str>,
 {
-    /// Reads the file and returns the resulting [`Sample`].
+    /// Reads the file and returns the resulting [`Sample<L>`].
     /// This method consumes `self`.
     ///
     /// # Errors
-    /// Returns `Err` if the file cannot be opened or read.
+    /// Returns `Err` if the file cannot be opened or read, or with
+    /// [`io::ErrorKind::InvalidData`] if the target column does not exist or
+    /// its values are not valid labels of type `L`.
     ///
     /// # Panics
     /// - if [`SampleReader::file`] was not called;
-    /// - for a CSV file, if [`SampleReader::target_feature`] was not called
-    ///   or names a column that does not exist;
+    /// - for a CSV file, if [`SampleReader::target_feature`] was not called;
     /// - if a value cannot be parsed as `f64` (or an SVMlight index as
     ///   `usize`), or a CSV row has more columns than the first row;
     /// - for a CSV file with a header, if the file is empty.
@@ -201,7 +204,7 @@ where
     /// # Examples
     /// A missing file is reported as an I/O error, not a panic.
     /// ```
-    /// use miniboosts::SampleReader;
+    /// use miniboosts::{Binary, SampleReader};
     ///
     /// let path = std::env::temp_dir().join("miniboosts_doc_reader_missing_file.csv");
     /// # let _ = std::fs::remove_file(&path);
@@ -209,11 +212,11 @@ where
     ///     .file(path)
     ///     .has_header(true)
     ///     .target_feature("class")
-    ///     .read();
+    ///     .read::<Binary>();
     /// let err = result.err().unwrap();
     /// assert_eq!(err.kind(), std::io::ErrorKind::NotFound);
     /// ```
-    pub fn read(self) -> io::Result<Sample> {
+    pub fn read<L: Label>(self) -> io::Result<Sample<L>> {
         let file = self
             .file
             .expect("The file name for csv/svmlight is not set");
@@ -224,10 +227,11 @@ where
                 "Target (class) column is not specified. \
                 Use `SampleReader::target_feature`.",
             );
-            Sample::from_csv(file, self.has_header)?.set_target(target.as_ref())
+            Features::from_csv(file, self.has_header)?.set_target(target.as_ref())
         } else {
-            Sample::from_svmlight(file)?
+            let (features, target) = Features::from_svmlight(file)?;
+            features.with_labels(target)
         };
-        Ok(sample)
+        sample.map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
     }
 }

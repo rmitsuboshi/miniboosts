@@ -1,6 +1,6 @@
 //! [`Node`]: the recursive tree structure inside a
 //! [`crate::DecisionTreeClassifier`].
-use crate::core::{Classifier, Regressor, Sample, tree::*};
+use crate::core::{Classifier, Features, Regressor, tree::*};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
@@ -13,7 +13,7 @@ use std::fmt;
 /// # Examples
 /// Build the stump `x < 0.5 ? -1 : +0.8` by hand.
 /// ```
-/// use miniboosts::{Classifier, DecisionTreeClassifier, Sample};
+/// use miniboosts::{Classifier, DecisionTreeClassifier, Features, Sample};
 /// use miniboosts::core::tree::Splitter;
 /// use miniboosts::node::Node;
 ///
@@ -24,7 +24,7 @@ use std::fmt;
 ///     0.0, // stored for inspection only; not used for prediction
 /// );
 /// let rows = vec![vec![0.0], vec![0.5], vec![3.0]];
-/// let sample = Sample::from_dense(&rows, None).unwrap();
+/// let sample = Features::from_dense(&rows).unwrap();
 /// // Values strictly below the threshold go left.
 /// assert_eq!(root.confidence_all(&sample), vec![-1.0, 0.8, 0.8]);
 ///
@@ -73,7 +73,7 @@ impl Node {
 
     /// Writes the confidence of every row in `rows` to `out[row]`, looking
     /// each feature up once per node instead of once per row.
-    fn confidence_rows(&self, sample: &Sample, rows: Vec<usize>, out: &mut [f64]) {
+    fn confidence_rows(&self, sample: &Features, rows: Vec<usize>, out: &mut [f64]) {
         match self {
             Self::Branch {
                 splitter,
@@ -134,7 +134,7 @@ impl Node {
 }
 
 impl Classifier for Node {
-    fn confidence(&self, sample: &Sample, row: usize) -> f64 {
+    fn confidence(&self, sample: &Features, row: usize) -> f64 {
         match self {
             Self::Branch {
                 splitter,
@@ -151,14 +151,14 @@ impl Classifier for Node {
 
     /// Same values as [`Classifier::confidence`] row by row, computed by
     /// passing all rows down the tree at once.
-    fn confidence_all(&self, sample: &Sample) -> Vec<f64> {
+    fn confidence_all(&self, sample: &Features) -> Vec<f64> {
         let n_sample = sample.shape().0;
         let mut out = vec![0.0; n_sample];
         self.confidence_rows(sample, (0..n_sample).collect(), &mut out);
         out
     }
 
-    fn predict_all(&self, sample: &Sample) -> Vec<i64> {
+    fn predict_all(&self, sample: &Features) -> Vec<i64> {
         self.confidence_all(sample)
             .into_iter()
             .map(|conf| if conf >= 0.0 { 1 } else { -1 })
@@ -167,7 +167,7 @@ impl Classifier for Node {
 }
 
 impl Regressor for Node {
-    fn predict(&self, sample: &Sample, row: usize) -> f64 {
+    fn predict(&self, sample: &Features, row: usize) -> f64 {
         match self {
             Self::Branch {
                 splitter,

@@ -2,7 +2,7 @@
 //! passes used to train it.
 
 use super::activation::{Activation, logistic};
-use crate::core::{Classifier, Feature, Sample};
+use crate::core::{Classifier, Feature, Features};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
@@ -90,7 +90,7 @@ impl TwoLayerNetworkClassifier {
     ///
     /// # Panics
     /// Panics if `sample` lacks one of the features.
-    pub fn score(&self, sample: &Sample, row: usize) -> f64 {
+    pub fn score(&self, sample: &Features, row: usize) -> f64 {
         let x: Vec<f64> = self
             .feature_names
             .iter()
@@ -187,13 +187,13 @@ impl TwoLayerNetworkClassifier {
 }
 
 impl Classifier for TwoLayerNetworkClassifier {
-    fn confidence(&self, sample: &Sample, row: usize) -> f64 {
+    fn confidence(&self, sample: &Features, row: usize) -> f64 {
         self.link(self.score(sample, row))
     }
 
     /// Same values as [`Classifier::confidence`] row by row, with every
     /// feature column read once.
-    fn confidence_all(&self, sample: &Sample) -> Vec<f64> {
+    fn confidence_all(&self, sample: &Features) -> Vec<f64> {
         let n_sample = sample.shape().0;
         let rows = raw_rows(&sample.columns(&self.feature_names), n_sample, None);
         let mut hidden = vec![0.0; self.hidden_units()];

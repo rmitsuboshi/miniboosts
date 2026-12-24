@@ -40,7 +40,7 @@
 //! hypothesis misclassifies one of examples 2, 3, 4, so the best smallest
 //! margin is `1/3`, attained by equal weights.
 //! ```
-//! use miniboosts::{Classifier, Sample};
+//! use miniboosts::{Classifier, Features, Sample};
 //! use miniboosts::{
 //!     ObjectiveFunction, SoftMarginObjective, edge_minimization, soft_margin_optimization,
 //! };
@@ -49,8 +49,8 @@
 //! struct Fixed([f64; 4]);
 //!
 //! impl Classifier for Fixed {
-//!     fn confidence(&self, sample: &Sample, row: usize) -> f64 {
-//!         self.0[row] * sample.target()[row]
+//!     fn confidence(&self, _: &Features, row: usize) -> f64 {
+//!         self.0[row] * (if row < 2 { 1.0 } else { -1.0 })
 //!     }
 //! }
 //!

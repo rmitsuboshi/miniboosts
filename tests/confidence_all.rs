@@ -20,7 +20,7 @@ fn sample() -> Sample {
     let target: Vec<f64> = (0..12)
         .map(|i| if i % 3 == 0 { 1.0 } else { -1.0 })
         .collect();
-    Sample::from_dense(&rows, Some(&target)).unwrap()
+    Sample::from_dense(&rows, &target).unwrap()
 }
 
 /// Bitwise equality: the batch path must not reorder any floating-point sum.
@@ -126,8 +126,8 @@ fn dense_and_sparse() -> (Sample, Sample) {
         }
         indptr.push(data.len());
     }
-    let dense = Sample::from_dense(&rows, Some(&target)).unwrap();
-    let sparse = Sample::from_csr(6, &indptr, &indices, &data, Some(&target)).unwrap();
+    let dense = Sample::from_dense(&rows, &target).unwrap();
+    let sparse = Sample::from_csr(6, &indptr, &indices, &data, &target).unwrap();
     (dense, sparse)
 }
 

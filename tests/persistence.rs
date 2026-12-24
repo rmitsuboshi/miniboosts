@@ -34,15 +34,15 @@ fn train() -> Sample {
     let target = [
         -1.0, -1.0, -1.0, -1.0, -1.0, -1.0, -1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0,
     ];
-    Sample::from_dense(&rows, Some(&target)).unwrap()
+    Sample::from_dense(&rows, &target).unwrap()
 }
 
 // Points that were not used for training.
-fn test() -> Sample {
+fn test() -> Features {
     let rows = (0..25)
         .map(|i| vec![f64::from(i % 5) - 1.875, f64::from(i / 5) - 2.125])
         .collect::<Vec<_>>();
-    Sample::from_dense(&rows, None).unwrap()
+    Features::from_dense(&rows).unwrap()
 }
 
 fn round_trip<H: Serialize + DeserializeOwned>(h: &H) -> H {
@@ -62,7 +62,7 @@ where
     H: Classifier + Serialize + DeserializeOwned,
 {
     let loaded = round_trip(h);
-    for sample in [train(), test()] {
+    for sample in [train().features_only().clone(), test()] {
         assert_eq!(
             bits(h.confidence_all(&sample)),
             bits(loaded.confidence_all(&sample))
@@ -191,6 +191,6 @@ fn naive_bayes_from_a_file_without_the_only_label_field() {
         "negative": [[-1.0, 1.0]]
     }"#;
     let h: NaiveBayesClassifier = serde_json::from_str(json).unwrap();
-    let midpoint = Sample::from_dense(&[vec![0.0]], None).unwrap();
+    let midpoint = Features::from_dense(&[vec![0.0]]).unwrap();
     assert_eq!(h.log_odds(&midpoint, 0), 0.0);
 }

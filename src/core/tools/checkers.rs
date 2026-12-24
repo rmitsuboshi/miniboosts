@@ -4,12 +4,12 @@
 //! precondition fails. Boosters and solvers call them to reject invalid
 //! parameters or iterates instead of producing silently wrong results.
 
-use crate::core::Sample;
+use crate::core::Features;
 use crate::core::constants::{NUMERIC_TOLERANCE, SIMPLEX_TOLERANCE};
 
 /// Checks that `sample` has at least one example and one feature.
 ///
-/// Labels are not checked; see [`Sample::is_valid_binary_instance`].
+/// Labels are not checked; see [`Sample::assert_both_classes`](crate::Sample::assert_both_classes).
 ///
 /// # Panics
 /// Panics if `sample` has no examples or no features.
@@ -17,16 +17,16 @@ use crate::core::constants::{NUMERIC_TOLERANCE, SIMPLEX_TOLERANCE};
 /// # Examples
 /// ```
 /// use std::io::BufReader;
-/// use miniboosts::Sample;
+/// use miniboosts::{Features, Sample};
 /// use miniboosts::core::checkers;
 ///
 /// checkers::sample(&Sample::dummy(3)); // passes
 ///
 /// // A CSV with a header but no rows has no examples.
-/// let empty = Sample::from_reader(BufReader::new(&b"x,class\n"[..]), true).unwrap();
+/// let empty = Features::from_reader(BufReader::new(&b"x,class\n"[..]), true).unwrap();
 /// assert!(std::panic::catch_unwind(|| checkers::sample(&empty)).is_err());
 /// ```
-pub fn sample(sample: &Sample) {
+pub fn sample(sample: &Features) {
     let (n_examples, n_feature) = sample.shape();
 
     // The sample must contain at least one example.

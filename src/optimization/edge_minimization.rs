@@ -97,14 +97,14 @@ use std::iter;
 /// duality. The cap `1/ν = 1/2` is inactive, so `ν = 2` gives the same
 /// answer.
 /// ```
-/// use miniboosts::{Classifier, Sample};
+/// use miniboosts::{Classifier, Features, Sample};
 ///
 /// /// A hypothesis with fixed margins `y_i h(x_i)`, one per example.
 /// struct Fixed([f64; 4]);
 ///
 /// impl Classifier for Fixed {
-///     fn confidence(&self, sample: &Sample, row: usize) -> f64 {
-///         self.0[row] * sample.target()[row]
+///     fn confidence(&self, _: &Features, row: usize) -> f64 {
+///         self.0[row] * (if row < 2 { 1.0 } else { -1.0 })
 ///     }
 /// }
 ///
@@ -386,14 +386,14 @@ fn build_solver(
 /// ℓ1-norm, a gap `g` bounds `‖d - d*‖₁ ≤ sqrt(2ηg)`, so coordinates are
 /// compared with tolerance `1e-5`, the value with `1e-6`.
 /// ```
-/// use miniboosts::{Classifier, Sample};
+/// use miniboosts::{Classifier, Features, Sample};
 ///
 /// /// A hypothesis with fixed margins `y_i h(x_i)`, one per example.
 /// struct Fixed([f64; 4]);
 ///
 /// impl Classifier for Fixed {
-///     fn confidence(&self, sample: &Sample, row: usize) -> f64 {
-///         self.0[row] * sample.target()[row]
+///     fn confidence(&self, _: &Features, row: usize) -> f64 {
+///         self.0[row] * (if row < 2 { 1.0 } else { -1.0 })
 ///     }
 /// }
 ///
@@ -484,11 +484,11 @@ impl<'a, T> RowGeneration<'a, T> {
     /// at `1/2` and spreads the rest uniformly over the tied examples 1-3, so
     /// `d = (1/6, 1/6, 1/6, 1/2)`, with value `0 + KL(d ‖ u) = ln(4/3)/2`.
     /// ```
-    /// # use miniboosts::{Classifier, Sample};
+    /// # use miniboosts::{Classifier, Features, Sample};
     /// # struct Fixed([f64; 4]);
     /// # impl Classifier for Fixed {
-    /// #     fn confidence(&self, sample: &Sample, row: usize) -> f64 {
-    /// #         self.0[row] * sample.target()[row]
+    /// #     fn confidence(&self, _: &Features, row: usize) -> f64 {
+    /// #         self.0[row] * (if row < 2 { 1.0 } else { -1.0 })
     /// #     }
     /// # }
     /// # let sample = Sample::dummy(4);
@@ -536,11 +536,11 @@ impl<'a, T> RowGeneration<'a, T> {
 /// Evaluating the provided objective directly: at the uniform distribution
 /// the entropy term vanishes and the value is the largest edge.
 /// ```
-/// # use miniboosts::{Classifier, Sample};
+/// # use miniboosts::{Classifier, Features, Sample};
 /// # struct Fixed([f64; 4]);
 /// # impl Classifier for Fixed {
-/// #     fn confidence(&self, sample: &Sample, row: usize) -> f64 {
-/// #         self.0[row] * sample.target()[row]
+/// #     fn confidence(&self, _: &Features, row: usize) -> f64 {
+/// #         self.0[row] * (if row < 2 { 1.0 } else { -1.0 })
 /// #     }
 /// # }
 /// # let sample = Sample::dummy(4);
@@ -615,11 +615,11 @@ where
     /// Solving the restricted problem over all three hypotheses and checking
     /// the guaranteed structure of the solution:
     /// ```
-    /// # use miniboosts::{Classifier, Sample};
+    /// # use miniboosts::{Classifier, Features, Sample};
     /// # struct Fixed([f64; 4]);
     /// # impl Classifier for Fixed {
-    /// #     fn confidence(&self, sample: &Sample, row: usize) -> f64 {
-    /// #         self.0[row] * sample.target()[row]
+    /// #     fn confidence(&self, _: &Features, row: usize) -> f64 {
+    /// #         self.0[row] * (if row < 2 { 1.0 } else { -1.0 })
     /// #     }
     /// # }
     /// # let sample = Sample::dummy(4);
@@ -1028,6 +1028,8 @@ impl RowGenerationObjective for EntropyRegularizedMaxEdge {
 #[cfg(test)]
 mod row_generation_tests {
     use super::*;
+    #[allow(unused_imports)]
+    use crate::Features;
 
     /// Test-only Tsallis (deformed) entropy objective, `t ∈ [0, 1)`. It exercises
     /// the generic SQP path with a non-Shannon regularizer; no booster uses it.
@@ -1133,8 +1135,8 @@ mod row_generation_tests {
 
     struct Margins([f64; 3]);
     impl Classifier for Margins {
-        fn confidence(&self, sample: &Sample, row: usize) -> f64 {
-            self.0[row] * sample.target()[row]
+        fn confidence(&self, sample: &Features, row: usize) -> f64 {
+            self.0[row] * sample.dummy_label(row)
         }
     }
 
@@ -1142,8 +1144,8 @@ mod row_generation_tests {
     fn reported_455_example_high_eta_problem_has_a_verified_entropy_gap() {
         struct Column(Vec<f64>);
         impl Classifier for Column {
-            fn confidence(&self, sample: &Sample, row: usize) -> f64 {
-                self.0[row] * sample.target()[row]
+            fn confidence(&self, sample: &Features, row: usize) -> f64 {
+                self.0[row] * sample.dummy_label(row)
             }
         }
         // Histogram of the first entropy stump on the reported breast-cancer
