@@ -1,7 +1,8 @@
 # MiniBoosts for Python
 
 Python bindings for the Rust [MiniBoosts](https://github.com/rmitsuboshi/miniboosts)
-library, with algorithm-specific, scikit-learn-style binary classifiers.
+library, with scikit-learn-style binary classifiers, multi-class classifiers,
+and regressors.
 Boosting and aggregation use the Rust implementations; weak learners can be
 native Rust learners or Python/sklearn estimators.
 
@@ -76,7 +77,8 @@ claimed.
 ## Choose a weak learner
 
 The default `estimator=None` uses `DecisionTreeClassifier(max_depth=1)`
-(`RegressionTreeRegressor()` for the regression boosters below).
+(`RegressionTreeRegressor()` for the regression boosters and
+`MulticlassTreeClassifier()` for the multi-class ones below).
 A custom learner should implement sklearn's estimator cloning convention
 (e.g. inherit `BaseEstimator` and expose constructor parameters), and:
 
@@ -141,6 +143,8 @@ as for the boosters. Rust failures (e.g. non-convergence) raise `RuntimeError`.
 | `TwoLayerNetworkClassifier` | `hidden_units=8`, `activation="tanh"`, `loss="logistic"`, `output="tanh"`, `optimizer="adopt"`, `learning_rate=0.1`, `iterations=300`, `batch_size=None`, `regularization=1e-4`, `seed=0`, `min_edge=0.01`, `max_retries=3` | Network with one hidden layer, `tanh(s(x))` or its sign |
 | `RBFClassifier` | `bandwidth` (required), `centers=None`, `selection="largest"`, `gamma=None` | Edge-maximizing Gaussian bump `±exp(−‖x − c‖² / (2σ²))` |
 | `FiniteClassClassifier` | `hypotheses` (required), `with_negations=False`, `selection="largest"`, `gamma=None` | Edge-maximizing (or adversarial) member of a fixed list |
+| `MulticlassTreeClassifier` | `max_depth=2`, `split_by="entropy"`, `exact_splits=False` | Weighted tree for two or more classes (for multi-class boosters) |
+| `MulticlassNaiveBayesClassifier` | `var_smoothing=1e-9` | Weighted Gaussian naive Bayes for two or more classes (for multi-class boosters) |
 | `RegressionTreeRegressor` | `max_depth=3`, `n_bins=None` | Weighted least-squares regression tree (for regression boosters) |
 
 `RegressionTreeRegressor` considers every split between consecutive distinct
@@ -230,7 +234,7 @@ sparse matrix on to the weak learner, so a custom weak learner must accept it.
 
 ## Algorithms and parameters
 
-All boosters accept `estimator=None` and `max_iterations=100` (SparsiBoost and
+The binary boosters accept `estimator=None` and `max_iterations=100` (SparsiBoost and
 boost-by-majority: `None`, see below). The latter is a hard cap on calls to the Rust boosting
 step; the algorithm may stop earlier.
 
@@ -339,6 +343,113 @@ h_t(x)` over the kept hypotheses; `decision_function` is `tanh(F)` (`F`
 clamped to [-1, +1] for the squared loss), the class-probability difference
 when `F` is half the log-odds.
 
+### Multi-class classification
+
+`AdaBoostM1Classifier`, `SAMMEClassifier` and `AdaBoostM2Classifier` take two or
+more classes with any labels the binary boosters accept. No warning is given,
+since `classes_` keeps the labels and `predict` returns them.
+
+| Python class | Parameters (defaults) | Demand on each weak learner |
+| --- | --- | --- |
+| `AdaBoostM1Classifier` | `estimator=None`, `max_iterations=100` | weighted error below 1/2 |
+| `SAMMEClassifier` | `estimator=None`, `max_iterations=100` | weighted error below 1 - 1/K |
+| `AdaBoostM2Classifier` | `estimator=None`, `max_depth=2`, `exact_splits=False`, `max_iterations=100` | pseudo-loss below 1/2 |
+
+```python
+import numpy as np
+from miniboosts import MulticlassTreeClassifier, SAMMEClassifier
+
+rng = np.random.default_rng(0)
+y = np.repeat(["a", "b", "c"], 50)
+X = rng.normal(size=(150, 2)) + 2 * np.repeat([[0, 0], [1, 0], [0, 1]], 50, axis=0)
+clf = SAMMEClassifier(estimator=MulticlassTreeClassifier(max_depth=2), max_iterations=50).fit(X, y)
+print(clf.score(X, y), clf.decision_function(X).shape)
+```
+
+`decision_function(X)` returns the normalized votes with one column per entry of
+`classes_`, also for two classes (scikit-learn returns one column there).
+
+AdaBoost.M1 (Freund and Schapire, 1997) and SAMME (Zhu et al., 2009) differ only
+in the term `log(K - 1)` of the votes and are equal for two classes. Their weak
+learner (default `MulticlassTreeClassifier()`) needs
+`fit(X, y, sample_weight=...)` and `predict(X)`; scikit-learn classifiers work.
+`MulticlassNaiveBayesClassifier()` gives curved boundaries instead of
+axis-parallel ones, but may stop after a few rounds.
+It is trained on the class indices `0..K-1`. A stump predicts only two classes,
+so on four or more balanced classes it never meets AdaBoost.M1's demand. SAMME's
+demand is easier to meet, but gives no bound on the training error.
+
+AdaBoost.M2 (Freund and Schapire, 1997) keeps a weight for every wrong label of
+every row. Its weak learner must take a cost per row and class, which
+`sample_weight` cannot express, so by default it uses the native cost-sensitive
+tree. With `estimator`, a weak learner of the binary boosters such as
+`RBFClassifier(bandwidth=1.0)`, every round fits it once per class and keeps the
+fit of least cost, which scores that class only; `max_depth` and `exact_splits`
+are then unused. `estimators_` and `estimator_classes_` hold the kept fits and
+their classes.
+
+`weights_` holds the votes, which sum to 1. `stop_reason_` is
+`"max_iterations"`, `"no_advantage"` (a weak learner missed the demand and was
+discarded), `"first_round_weak"` (the same in round 1; it is kept alone), or
+`"zero_error"` (a weak learner makes no error and is the whole model).
+
+### Regression
+
+`GradientBoostingRegressor`, `AdaBoostR2Regressor` and `NGBoostRegressor` fit
+real-valued targets (any finite `y`) and return real predictions from
+`predict(X)`. All take a regression weak learner (default
+`RegressionTreeRegressor()`):
+
+| Python class | Additional parameters (defaults) |
+| --- | --- |
+| `GradientBoostingRegressor` | `loss="squared"`, `alpha=0.9`, `shrinkage=1.0`, `subsample=1.0`, `seed=0`, `max_iterations=100` |
+| `AdaBoostR2Regressor` | `loss="linear"`, `seed=0`, `max_iterations=100` |
+| `NGBoostRegressor` | `natural_gradient=True`, `shrinkage=0.1`, `max_iterations=100` |
+
+```python
+import numpy as np
+from miniboosts import GradientBoostingRegressor, RegressionTreeRegressor
+
+X = np.linspace(0, 6, 60).reshape(-1, 1)
+y = np.sin(X[:, 0])
+reg = GradientBoostingRegressor(estimator=RegressionTreeRegressor(max_depth=2),
+                                loss="huber", shrinkage=0.5, max_iterations=50).fit(X, y)
+print(np.mean((reg.predict(X) - y) ** 2))
+```
+
+Gradient boosting for regression (Friedman, 2001) starts from the mean
+(`"squared"`) or the median (`"absolute"`, `"huber"`) of `y`, fits each weak
+learner to the pseudo-residuals, and line-searches the step exactly (squared,
+absolute) or by bisection (Huber, whose `delta` is the `alpha`-quantile of the
+absolute residuals each round). With `subsample < 1` (Friedman, 2002) each round
+uses `max(1, round(subsample * n))` rows drawn with `seed`; the weak learner
+gets weight 0 on the others, so it must respect zero sample weights.
+`intercept_` and `coefficients_` give `F = intercept_ + Σ coefficients_[t]
+h_t(x)`. `stop_reason_ == "zero_hypothesis"` means a weak learner returned 0
+on the rows used (for example the targets are already fitted); it is discarded.
+
+AdaBoost.R2 (Drucker, 1997) draws a bootstrap sample from its distribution each
+round (passed as count weights `c_i / n`), scales each round's absolute errors
+by their maximum into losses in [0, 1] (`"linear"`, `"square"`,
+`"exponential"`), and stops when the weighted average loss reaches 1/2. It
+predicts the weighted median of the weak predictions with weights
+`weights_[t] = ln(1/beta_t)`. `stop_reason_` is `"average_loss_half"`,
+`"zero_loss"` (a learner fits exactly and is the whole model),
+`"first_round_weak"` (the first learner already has average loss ≥ 1/2 and is
+kept alone), or `"max_iterations"`.
+
+NGBoost (Duan et al., 2020) predicts a Normal distribution `N(μ(x), σ(x)²)`:
+`predict(X)` gives `μ` and `predict_std(X)` gives `σ`. It starts from the mean
+and the maximum-likelihood standard deviation of `y` (which must not be
+constant) and minimizes the negative log-likelihood. Each round fits the weak
+learner twice with uniform weights, to the natural gradient for `μ` and for
+`log σ` (the ordinary gradient with `natural_gradient=False`), so
+`estimators_` holds two learners per round (`μ` first) and `n_iter_` counts
+rounds. The step is halved from 1 until the total negative log-likelihood
+falls (the paper's line search), then scaled by `shrinkage`. `stop_reason_` is
+`"max_iterations"` or `"no_descent"` (no step lowered the score; that round's
+learners are not used).
+
 SparsiBoost needs `n_hypotheses` (at most `T` output hypotheses), `tolerance`
 (target gap `v`), or both; the size cap takes precedence. It runs AdaBoostV
 for a round count derived from the target, then sparsifies the ensemble with a
@@ -382,8 +493,8 @@ Do not mutate these fitted learners or lists.
 
 ## Current limits
 
-This first binding supports binary classification. It does not yet
-provide multiclass, model persistence/pickling, `predict_proba`,
+The bindings support binary and multi-class classification and regression. They
+do not yet provide model persistence/pickling, `predict_proba`,
 or an interactive UI. Do not share a fitted model across concurrent prediction
 calls. Process-based workflows that serialize fitted native models are not
 supported. Native weak-learner fitting releases the Python GIL; the entire boosting

@@ -118,6 +118,42 @@ impl<H: Classifier> LoggingObjective<Binary, H> for MyObjective {
 Calling `LoggingSoftMarginObjective::name` outside a logger names the
 hypothesis type: `LoggingObjective::<Binary, H>::name(&objective)`.
 
+## New: regression boosters
+
+`AdaBoostR2` (Drucker, 1997) and `GradientBoostingRegression` (Friedman,
+2001; squared, absolute and Huber losses; row subsampling of Friedman, 2002)
+train on a `Sample<Real>` and return a `Regressor` (`WeightedMedian` and
+`AdditiveModel`). They live in `miniboosts::boosters::regression` and are
+exported from the crate root and the prelude. The binary `GradientBoosting`
+is unchanged; it still trains on ±1 labels.
+
+`NgBoost` (Duan et al., 2020) predicts a Normal distribution: it returns a
+`NormalModel`, a `Regressor` for the mean with `std_dev` and `std_dev_all`
+for the standard deviation.
+
+`AdditiveModel` is both a `Classifier` and a `Regressor`; with both traits in
+scope, call `Regressor::predict(&f, ...)`.
+
+## New: multi-class boosters
+
+`AdaBoostM1` and `AdaBoostM2` (Freund and Schapire, 1997) and `Samme` (Zhu et
+al., 2009) train on a `Sample<Multiclass>`, whose labels are class indices
+`0..K`. `from_dense`, `with_labels`, and `set_target` accept them only if every
+class occurs; for other label values, or a split that may lack a class, make a
+`MulticlassEncoding` from the whole data and use
+`Features::set_multiclass_target` or `Features::with_multiclass_labels`.
+
+- Problems: `Weighted<Multiclass>` (a distribution over the examples; M1,
+  SAMME) and `CostSensitive` (a `CostMatrix`, one cost per example and class;
+  M2).
+- Weak learners: `MulticlassTree` and `MulticlassNaiveBayes` for the former;
+  `CostSensitiveTree`, or any binary weak learner through `PerClass`, for the
+  latter. `DecisionTree` stays binary. For `PerClass`, `FiniteClass` (and so
+  the RBF class) accepts its training sample with other labels.
+- Hypotheses: the traits `MulticlassClassifier` (predicts a class) and
+  `LabelScorer` (scores each class), and the outputs `WeightedPlurality` and
+  `WeightedScores`, which implement both.
+
 ## Module paths
 
 Boosters are grouped by the task they solve:

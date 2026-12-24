@@ -2,8 +2,10 @@
 //! independently fitted weak hypotheses as batches of confidence values (or,
 //! for boosters with regression weak learners, of real-valued predictions).
 use miniboosts::{
-    Adam, AdaptiveOptimizer, Adopt, Binary, Classifier, Features, FwUpdateRule, Label, Real,
-    RegressionTreeRegressor, Regressor, Sample, Weighted, WeightedMajority,
+    Adam, AdaptiveOptimizer, Adopt, Binary, Classifier, Features, FwUpdateRule, Label, LabelScorer,
+    MulticlassClassifier, MulticlassTarget, MulticlassTreeClassifier, OneClassScorer, Real,
+    RegressionTreeRegressor, Regressor, Sample, Weighted, WeightedMajority, WeightedPlurality,
+    WeightedScores,
     prelude::*,
     weak_learners::boosted::resample,
     weak_learners::neural_network::{Activation, NetworkLoss, NetworkOutput},
@@ -21,6 +23,7 @@ use std::{
 
 type Scores = Arc<RwLock<Vec<Vec<f64>>>>;
 type BoxedClassifier = Box<dyn Classifier + Send + Sync>;
+type BoxedRegressor = Box<dyn Regressor + Send + Sync>;
 
 // `BrownBoost::numerical_stop_reason` when a weak hypothesis has correlation
 // at most `ν` (Freund 2001, Eq. 5 has only the solution α = t = 0). This is a
@@ -215,6 +218,14 @@ impl<L: Label<Target = Vec<f64>>> WeakLearner<Weighted<L>> for CallbackLearner {
             index,
             scores: self.scores.clone(),
         }
+    }
+}
+
+// `PerClass` owns its binary learner; the callback's state is read afterwards.
+impl<L: Label<Target = Vec<f64>>> WeakLearner<Weighted<L>> for &CallbackLearner {
+    type Hypothesis = Hypothesis;
+    fn produce(&self, sample: &Sample<L>, dist: &[f64]) -> Hypothesis {
+        (*self).produce(sample, dist)
     }
 }
 
@@ -866,6 +877,18 @@ impl Selection {
     }
 }
 
+fn parse_split_by(split_by: &str) -> PyResult<SplitBy> {
+    match split_by {
+        "entropy" => Ok(SplitBy::Entropy),
+        "edge" => Ok(SplitBy::Edge),
+        "gini" => Ok(SplitBy::Gini),
+        "twoing" => Ok(SplitBy::Twoing),
+        _ => Err(PyValueError::new_err(
+            "split_by must be entropy, edge, gini, or twoing",
+        )),
+    }
+}
+
 #[pyfunction]
 #[pyo3(signature = (x, y, weights, max_depth, split_by="entropy", exact_splits=false, leaf_confidence="purity"))]
 #[allow(clippy::too_many_arguments)]
@@ -882,17 +905,7 @@ fn fit_tree(
     if max_depth == 0 {
         return Err(PyValueError::new_err("tree needs positive depth"));
     }
-    let split_by = match split_by {
-        "entropy" => SplitBy::Entropy,
-        "edge" => SplitBy::Edge,
-        "gini" => SplitBy::Gini,
-        "twoing" => SplitBy::Twoing,
-        _ => {
-            return Err(PyValueError::new_err(
-                "split_by must be entropy, edge, gini, or twoing",
-            ));
-        }
-    };
+    let split_by = parse_split_by(split_by)?;
     let leaf_confidence = match leaf_confidence {
         "purity" => LeafConfidence::Purity,
         "sign" => LeafConfidence::Sign,
@@ -1251,9 +1264,708 @@ fn fit_regression_tree(
     Ok(NativeRegressor { model, n_features })
 }
 
+/// A regression ensemble over weak predictions supplied by Python.
+#[pyclass]
+struct RegressionModel {
+    model: BoxedRegressor,
+    scores: Scores,
+    count: usize,
+    #[pyo3(get)]
+    n_iterations: usize,
+    #[pyo3(get)]
+    stop_reason: String,
+    #[pyo3(get)]
+    intercept: Option<f64>,
+    #[pyo3(get)]
+    coefficients: Option<Vec<f64>>,
+    #[pyo3(get)]
+    weights: Option<Vec<f64>>,
+    // NGBoost: the log standard deviation, over the same weak predictions.
+    log_scale: Option<BoxedRegressor>,
+}
+#[pymethods]
+impl RegressionModel {
+    /// NGBoost's predicted standard deviations `σ(x)`.
+    fn predict_std(&mut self, predictions: Vec<Vec<f64>>, n_rows: usize) -> PyResult<Vec<f64>> {
+        if self.log_scale.is_none() {
+            return Err(PyValueError::new_err(
+                "only NGBoost predicts a standard deviation",
+            ));
+        }
+        let log_sigma = self.evaluate(predictions, n_rows, true)?;
+        Ok(log_sigma.into_iter().map(f64::exp).collect())
+    }
+
+    fn predict(&mut self, predictions: Vec<Vec<f64>>, n_rows: usize) -> PyResult<Vec<f64>> {
+        self.evaluate(predictions, n_rows, false)
+    }
+}
+
+impl RegressionModel {
+    /// The model (or, if `scale`, NGBoost's log standard deviation) on
+    /// `n_rows` rows, given every weak hypothesis's predictions on them.
+    fn evaluate(
+        &mut self,
+        predictions: Vec<Vec<f64>>,
+        n_rows: usize,
+        scale: bool,
+    ) -> PyResult<Vec<f64>> {
+        if n_rows == 0 || predictions.len() != self.count {
+            return Err(PyValueError::new_err(
+                "prediction matrix has incorrect dimensions",
+            ));
+        }
+        for values in &predictions {
+            validate_values(values, n_rows, false)?;
+        }
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            *self.scores.write().expect("confidence cache poisoned") = predictions;
+            let model = match (&self.log_scale, scale) {
+                (Some(log_scale), true) => log_scale,
+                _ => &self.model,
+            };
+            model.predict_all(&Features::dummy(n_rows))
+        }))
+        .map_err(panic_error)?;
+        if result.iter().any(|v| !v.is_finite()) {
+            return Err(PyRuntimeError::new_err(
+                "ensemble produced a non-finite prediction",
+            ));
+        }
+        Ok(result)
+    }
+}
+
+/// Fitted regression model, its stop reason, its diagnostics, AdaBoost.R2's
+/// weights, and NGBoost's log standard deviation.
+type FittedRegression = (
+    BoxedRegressor,
+    &'static str,
+    Diagnostics,
+    Option<Vec<f64>>,
+    Option<BoxedRegressor>,
+);
+
+#[pyfunction]
+#[pyo3(signature = (
+    algorithm, y, callback, max_iterations, loss="squared", alpha=0.9, shrinkage=1.0,
+    subsample=1.0, seed=0, natural_gradient=true,
+))]
+#[allow(clippy::too_many_arguments)]
+fn train_regression(
+    algorithm: &str,
+    y: Vec<f64>,
+    callback: Py<PyAny>,
+    max_iterations: usize,
+    loss: &str,
+    alpha: f64,
+    shrinkage: f64,
+    subsample: f64,
+    seed: u64,
+    natural_gradient: bool,
+) -> PyResult<RegressionModel> {
+    if y.is_empty() || y.iter().any(|v| !v.is_finite()) {
+        return Err(PyValueError::new_err(
+            "target must be finite and have at least one value",
+        ));
+    }
+    if max_iterations == 0 {
+        return Err(PyValueError::new_err("max_iterations must be positive"));
+    }
+    if !(shrinkage > 0.0 && shrinkage <= 1.0) {
+        return Err(PyValueError::new_err("shrinkage must lie in (0, 1]"));
+    }
+    if !(subsample > 0.0 && subsample <= 1.0) {
+        return Err(PyValueError::new_err("subsample must lie in (0, 1]"));
+    }
+    let sample = Features::dummy(y.len())
+        .with_labels::<Real>(y)
+        .map_err(PyValueError::new_err)?;
+    enum Kind {
+        Gbm(RegressionLoss),
+        R2(R2Loss),
+        Ng,
+    }
+    let kind = match (algorithm, loss) {
+        ("gradient_boosting", "squared") => Kind::Gbm(RegressionLoss::Squared),
+        ("gradient_boosting", "absolute") => Kind::Gbm(RegressionLoss::Absolute),
+        ("gradient_boosting", "huber") => {
+            if !(alpha > 0.0 && alpha <= 1.0) {
+                return Err(PyValueError::new_err("alpha must lie in (0, 1]"));
+            }
+            Kind::Gbm(RegressionLoss::Huber { alpha })
+        }
+        ("adaboost_r2", "linear") => Kind::R2(R2Loss::Linear),
+        ("adaboost_r2", "square") => Kind::R2(R2Loss::Square),
+        ("adaboost_r2", "exponential") => Kind::R2(R2Loss::Exponential),
+        ("ngboost", _) => {
+            // The marginal variance, as `NgBoost::preprocess` computes it;
+            // the library panics when it is 0.
+            let target = sample.target();
+            let m = target.len() as f64;
+            let mean = target.iter().sum::<f64>() / m;
+            let var = target.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / m;
+            if !(var > 0.0 && var.is_finite()) {
+                return Err(PyValueError::new_err(
+                    "NGBoost needs non-constant targets with a finite variance",
+                ));
+            }
+            Kind::Ng
+        }
+        ("gradient_boosting" | "adaboost_r2", _) => {
+            return Err(PyValueError::new_err("unknown loss"));
+        }
+        _ => return Err(PyValueError::new_err("unknown regression algorithm")),
+    };
+    let learner = CallbackLearner {
+        callback,
+        scores: Arc::new(RwLock::new(Vec::new())),
+        error: RefCell::new(None),
+        round: Cell::new(0),
+        bounded: false,
+    };
+    let result = catch_unwind(AssertUnwindSafe(|| -> PyResult<FittedRegression> {
+        let n = max_iterations;
+        match kind {
+            Kind::Gbm(loss) => {
+                let mut b = GradientBoostingRegression::init(&sample)
+                    .loss(loss)
+                    .shrinkage(shrinkage)
+                    .subsample(subsample)
+                    .seed(seed)
+                    .force_quit_at(n);
+                let mut stop = stop_name(boost_loop(&mut b, &learner, n));
+                if let Some(reason) = b.numerical_stop_reason() {
+                    if reason.contains("zero") {
+                        stop = "zero_hypothesis";
+                    } else {
+                        return Err(PyRuntimeError::new_err(format!(
+                            "gradient boosting: {reason}"
+                        )));
+                    }
+                }
+                let f = b.postprocess();
+                let diagnostics = Diagnostics {
+                    intercept: Some(f.intercept),
+                    coefficients: Some(f.coefficients.clone()),
+                    ..Diagnostics::default()
+                };
+                Ok((Box::new(f), stop, diagnostics, None, None))
+            }
+            Kind::Ng => {
+                let mut b = NgBoost::init(&sample)
+                    .shrinkage(shrinkage)
+                    .natural_gradient(natural_gradient)
+                    .force_quit_at(n);
+                let mut stop = stop_name(boost_loop(&mut b, &learner, n));
+                if b.numerical_stop_reason().is_some() {
+                    stop = "no_descent";
+                }
+                let f = b.postprocess();
+                let log_scale: BoxedRegressor = Box::new(f.log_scale.clone());
+                Ok((
+                    Box::new(f),
+                    stop,
+                    Diagnostics::default(),
+                    None,
+                    Some(log_scale),
+                ))
+            }
+            Kind::R2(loss) => {
+                let mut b = AdaBoostR2::init(&sample)
+                    .loss(loss)
+                    .seed(seed)
+                    .force_quit_at(n);
+                let mut stop = stop_name(boost_loop(&mut b, &learner, n));
+                stop = match b.stop_reason() {
+                    None => stop,
+                    Some(r) if r.contains("zero loss") => "zero_loss",
+                    Some(r) if r.contains("first") => "first_round_weak",
+                    Some(_) => "average_loss_half",
+                };
+                let f = b.postprocess();
+                let weights = Some(f.weights.clone());
+                Ok((Box::new(f), stop, Diagnostics::default(), weights, None))
+            }
+        }
+    }));
+    if let Some(error) = learner.error.into_inner() {
+        return Err(error);
+    }
+    let (model, stop_reason, diagnostics, weights, log_scale) = result.map_err(panic_error)??;
+    let count = learner
+        .scores
+        .read()
+        .expect("confidence cache poisoned")
+        .len();
+    Ok(RegressionModel {
+        model,
+        scores: learner.scores,
+        count,
+        // NGBoost calls the weak learner twice per round.
+        n_iterations: if log_scale.is_some() {
+            count / 2
+        } else {
+            count
+        },
+        stop_reason: stop_reason.to_string(),
+        intercept: diagnostics.intercept,
+        coefficients: diagnostics.coefficients,
+        weights,
+        log_scale,
+    })
+}
+
+/// Labels `0..n_class` with at least two different ones.
+fn multiclass_target(labels: Vec<usize>, n_class: usize) -> PyResult<MulticlassTarget> {
+    if labels.iter().all(|y| *y == labels[0]) {
+        return Err(PyValueError::new_err(
+            "training requires at least two classes",
+        ));
+    }
+    MulticlassTarget::new(labels, n_class).map_err(PyValueError::new_err)
+}
+
+fn multiclass_sample(
+    features: Features,
+    target: &MulticlassTarget,
+) -> PyResult<Sample<Multiclass>> {
+    let classes = (0..target.n_class()).map(|k| k as f64).collect();
+    let encoding = miniboosts::MulticlassEncoding::new(classes).map_err(PyValueError::new_err)?;
+    let values: Vec<f64> = target.labels().iter().map(|&y| y as f64).collect();
+    features
+        .with_multiclass_labels(&values, &encoding)
+        .map_err(PyValueError::new_err)
+}
+
+fn positive_depth(max_depth: usize) -> PyResult<()> {
+    if max_depth == 0 {
+        return Err(PyValueError::new_err("tree needs positive depth"));
+    }
+    Ok(())
+}
+
+/// A fitted native classifier over `K` classes.
+#[pyclass]
+struct NativeMulticlassClassifier {
+    model: Box<dyn MulticlassClassifier + Send + Sync>,
+    n_features: usize,
+}
+#[pymethods]
+impl NativeMulticlassClassifier {
+    fn predict(&self, x: Matrix) -> PyResult<Vec<usize>> {
+        let features = x.features()?;
+        if features.shape().1 != self.n_features {
+            return Err(PyValueError::new_err("incorrect feature count"));
+        }
+        catch_unwind(AssertUnwindSafe(|| self.model.predict_all(&features))).map_err(panic_error)
+    }
+}
+
+#[pyfunction]
+#[allow(clippy::too_many_arguments)]
+fn fit_multiclass_tree(
+    py: Python<'_>,
+    x: Matrix,
+    labels: Vec<usize>,
+    n_class: usize,
+    weights: Vec<f64>,
+    max_depth: usize,
+    split_by: &str,
+    exact_splits: bool,
+) -> PyResult<NativeMulticlassClassifier> {
+    positive_depth(max_depth)?;
+    let split_by = parse_split_by(split_by)?;
+    check_distribution(&weights, labels.len())?;
+    let target = multiclass_target(labels, n_class)?;
+    let sample = multiclass_sample(x.features()?, &target)?;
+    let model = py
+        .detach(|| {
+            catch_unwind(AssertUnwindSafe(|| {
+                let builder = MulticlassTreeBuilder::new(&sample)
+                    .max_depth(max_depth)
+                    .split_by(split_by);
+                if exact_splits {
+                    builder.exact_splits()
+                } else {
+                    builder
+                }
+                .build()
+                .produce(&sample, &weights)
+            }))
+        })
+        .map_err(panic_error)?;
+    let n_features = sample.shape().1;
+    Ok(NativeMulticlassClassifier {
+        model: Box::new(model),
+        n_features,
+    })
+}
+
+#[pyfunction]
+fn fit_multiclass_naive_bayes(
+    py: Python<'_>,
+    x: Matrix,
+    labels: Vec<usize>,
+    n_class: usize,
+    weights: Vec<f64>,
+    var_smoothing: f64,
+) -> PyResult<NativeMulticlassClassifier> {
+    check_distribution(&weights, labels.len())?;
+    let target = multiclass_target(labels, n_class)?;
+    let sample = multiclass_sample(x.features()?, &target)?;
+    let model = py
+        .detach(|| {
+            catch_unwind(AssertUnwindSafe(|| {
+                MulticlassNaiveBayes::new()
+                    .var_smoothing(var_smoothing)
+                    .produce(&sample, &weights)
+            }))
+        })
+        .map_err(panic_error)?;
+    Ok(NativeMulticlassClassifier {
+        model: Box::new(model),
+        n_features: sample.shape().1,
+    })
+}
+
+type Predictions = Arc<RwLock<Vec<Vec<usize>>>>;
+
+/// A weak classifier over `K` classes supplied by Python: the class index of
+/// every row.
+#[derive(Clone)]
+struct ClassHypothesis {
+    index: usize,
+    predictions: Predictions,
+}
+impl MulticlassClassifier for ClassHypothesis {
+    fn predict(&self, _: &Features, row: usize) -> usize {
+        self.predictions.read().expect("prediction cache poisoned")[self.index][row]
+    }
+}
+
+fn validate_classes(values: &[usize], n: usize, n_class: usize) -> PyResult<()> {
+    if values.len() != n {
+        return Err(PyValueError::new_err(
+            "weak prediction must have one class per row",
+        ));
+    }
+    if let Some(row) = values.iter().position(|v| *v >= n_class) {
+        return Err(PyValueError::new_err(format!(
+            "invalid weak prediction at row {row}: class {} of {n_class}",
+            values[row]
+        )));
+    }
+    Ok(())
+}
+
+struct ClassCallbackLearner {
+    callback: Py<PyAny>,
+    predictions: Predictions,
+    error: RefCell<Option<PyErr>>,
+    round: Cell<usize>,
+}
+impl WeakLearner<Weighted<Multiclass>> for ClassCallbackLearner {
+    type Hypothesis = ClassHypothesis;
+    fn produce(&self, sample: &Sample<Multiclass>, dist: &[f64]) -> ClassHypothesis {
+        self.round.set(self.round.get() + 1);
+        let result = Python::attach(|py| {
+            py.check_signals()?;
+            let values: Vec<usize> = self
+                .callback
+                .call1(py, (dist.to_vec(), self.round.get()))?
+                .extract(py)?;
+            validate_classes(&values, sample.shape().0, sample.target().n_class())?;
+            Ok::<_, PyErr>(values)
+        });
+        let values = match result {
+            Ok(values) => values,
+            Err(error) => {
+                *self.error.borrow_mut() = Some(error);
+                // As in `CallbackLearner`: unwind to the local catch boundary.
+                resume_unwind(Box::new(()));
+            }
+        };
+        let mut predictions = self.predictions.write().expect("prediction cache poisoned");
+        predictions.push(values);
+        ClassHypothesis {
+            index: predictions.len() - 1,
+            predictions: self.predictions.clone(),
+        }
+    }
+}
+
+/// The name of a multi-class booster's stop reason.
+fn multiclass_stop(reason: Option<&str>) -> String {
+    match reason {
+        None => "max_iterations",
+        Some(r) if r.contains("whole model") => "zero_error",
+        Some(r) if r.contains("kept alone") => "first_round_weak",
+        Some(_) => "no_advantage",
+    }
+    .to_string()
+}
+
+/// An ensemble of AdaBoost.M1 or SAMME over weak classifiers supplied by
+/// Python.
+#[pyclass]
+struct PluralityModel {
+    model: WeightedPlurality<ClassHypothesis>,
+    predictions: Predictions,
+    #[pyo3(get)]
+    n_iterations: usize,
+    #[pyo3(get)]
+    stop_reason: String,
+    #[pyo3(get)]
+    weights: Vec<f64>,
+}
+#[pymethods]
+impl PluralityModel {
+    /// The votes of the classes on `n_rows` rows, row after row, given every
+    /// weak hypothesis's predictions on them.
+    fn votes(&mut self, predictions: Vec<Vec<usize>>, n_rows: usize) -> PyResult<Vec<f64>> {
+        if n_rows == 0 || predictions.len() != self.n_iterations {
+            return Err(PyValueError::new_err(
+                "prediction matrix has incorrect dimensions",
+            ));
+        }
+        let n_class = self.model.n_class;
+        for values in &predictions {
+            validate_classes(values, n_rows, n_class)?;
+        }
+        catch_unwind(AssertUnwindSafe(|| {
+            *self.predictions.write().expect("prediction cache poisoned") = predictions;
+            self.model.scores_all(&Features::dummy(n_rows), n_class)
+        }))
+        .map_err(panic_error)
+    }
+}
+
+#[pyfunction]
+fn train_multiclass(
+    algorithm: &str,
+    labels: Vec<usize>,
+    n_class: usize,
+    callback: Py<PyAny>,
+    max_iterations: usize,
+) -> PyResult<PluralityModel> {
+    if max_iterations == 0 {
+        return Err(PyValueError::new_err("max_iterations must be positive"));
+    }
+    let target = multiclass_target(labels, n_class)?;
+    let sample = multiclass_sample(Features::dummy(target.labels().len()), &target)?;
+    let learner = ClassCallbackLearner {
+        callback,
+        predictions: Arc::new(RwLock::new(Vec::new())),
+        error: RefCell::new(None),
+        round: Cell::new(0),
+    };
+    let result = catch_unwind(AssertUnwindSafe(|| match algorithm {
+        "adaboost_m1" => {
+            let mut b = AdaBoostM1::init(&sample).force_quit_at(max_iterations);
+            Ok((b.run(&learner), multiclass_stop(b.stop_reason())))
+        }
+        "samme" => {
+            let mut b = Samme::init(&sample).force_quit_at(max_iterations);
+            Ok((b.run(&learner), multiclass_stop(b.stop_reason())))
+        }
+        _ => Err(PyValueError::new_err("unknown multi-class algorithm")),
+    }));
+    if let Some(error) = learner.error.into_inner() {
+        return Err(error);
+    }
+    let (model, stop_reason) = result.map_err(panic_error)??;
+    Ok(PluralityModel {
+        weights: model.weights.clone(),
+        model,
+        predictions: learner.predictions,
+        n_iterations: learner.round.get(),
+        stop_reason,
+    })
+}
+
+/// An ensemble of AdaBoost.M2 over native cost-sensitive trees.
+#[pyclass]
+struct ScoresModel {
+    model: WeightedScores<MulticlassTreeClassifier>,
+    n_features: usize,
+    #[pyo3(get)]
+    n_iterations: usize,
+    #[pyo3(get)]
+    stop_reason: String,
+    #[pyo3(get)]
+    weights: Vec<f64>,
+}
+#[pymethods]
+impl ScoresModel {
+    /// The scores of the classes for every row, row after row.
+    fn votes(&self, x: Matrix) -> PyResult<Vec<f64>> {
+        let features = x.features()?;
+        if features.shape().1 != self.n_features {
+            return Err(PyValueError::new_err("incorrect feature count"));
+        }
+        let n_class = self.model.n_class;
+        catch_unwind(AssertUnwindSafe(|| {
+            self.model.scores_all(&features, n_class)
+        }))
+        .map_err(panic_error)
+    }
+}
+
+#[pyfunction]
+fn train_adaboost_m2(
+    py: Python<'_>,
+    x: Matrix,
+    labels: Vec<usize>,
+    n_class: usize,
+    max_depth: usize,
+    exact_splits: bool,
+    max_iterations: usize,
+) -> PyResult<ScoresModel> {
+    if max_iterations == 0 {
+        return Err(PyValueError::new_err("max_iterations must be positive"));
+    }
+    positive_depth(max_depth)?;
+    let target = multiclass_target(labels, n_class)?;
+    let sample = multiclass_sample(x.features()?, &target)?;
+    let (model, stop_reason, n_iterations) = py
+        .detach(|| {
+            catch_unwind(AssertUnwindSafe(|| {
+                let builder = CostSensitiveTreeBuilder::new(&sample).max_depth(max_depth);
+                let tree = if exact_splits {
+                    builder.exact_splits()
+                } else {
+                    builder
+                }
+                .build();
+                let mut b = AdaBoostM2::init(&sample).force_quit_at(max_iterations);
+                b.preprocess();
+                let mut rounds = 0;
+                while rounds < max_iterations {
+                    rounds += 1;
+                    if b.boost(&tree, rounds).is_break() {
+                        break;
+                    }
+                }
+                let stop = multiclass_stop(b.stop_reason());
+                (b.postprocess(), stop, rounds)
+            }))
+        })
+        .map_err(panic_error)?;
+    Ok(ScoresModel {
+        weights: model.weights.clone(),
+        model,
+        n_features: sample.shape().1,
+        n_iterations,
+        stop_reason,
+    })
+}
+
+/// An ensemble of AdaBoost.M2 over binary weak learners supplied by Python,
+/// each of which scores one class.
+#[pyclass]
+struct PerClassModel {
+    model: WeightedScores<OneClassScorer<Hypothesis>>,
+    scores: Scores,
+    /// For every vote, the number of the callback's call that made the
+    /// hypothesis, from 0, and the class it scores.
+    #[pyo3(get)]
+    selected: Vec<(usize, usize)>,
+    #[pyo3(get)]
+    n_iterations: usize,
+    #[pyo3(get)]
+    stop_reason: String,
+    #[pyo3(get)]
+    weights: Vec<f64>,
+}
+#[pymethods]
+impl PerClassModel {
+    /// The scores of the classes on `n_rows` rows, row after row, given the
+    /// confidences of the selected hypotheses on them.
+    fn votes(&mut self, confidences: Vec<Vec<f64>>, n_rows: usize) -> PyResult<Vec<f64>> {
+        if n_rows == 0 || confidences.len() != self.selected.len() {
+            return Err(PyValueError::new_err(
+                "confidence matrix has incorrect dimensions",
+            ));
+        }
+        for values in &confidences {
+            validate_scores(values, n_rows)?;
+        }
+        let n_class = self.model.n_class;
+        catch_unwind(AssertUnwindSafe(|| {
+            *self.scores.write().expect("confidence cache poisoned") = confidences;
+            self.model.scores_all(&Features::dummy(n_rows), n_class)
+        }))
+        .map_err(panic_error)
+    }
+}
+
+/// AdaBoost.M2 with `PerClass`: in every round `callback(weights, round,
+/// labels)` is called once per class with labels `±1`.
+#[pyfunction]
+fn train_adaboost_m2_per_class(
+    labels: Vec<usize>,
+    n_class: usize,
+    callback: Py<PyAny>,
+    max_iterations: usize,
+) -> PyResult<PerClassModel> {
+    if max_iterations == 0 {
+        return Err(PyValueError::new_err("max_iterations must be positive"));
+    }
+    let target = multiclass_target(labels, n_class)?;
+    let sample = multiclass_sample(Features::dummy(target.labels().len()), &target)?;
+    let learner = CallbackLearner {
+        callback,
+        scores: Arc::new(RwLock::new(Vec::new())),
+        error: RefCell::new(None),
+        round: Cell::new(0),
+        bounded: true,
+    };
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let per_class = PerClass::new(&learner);
+        let mut b = AdaBoostM2::init(&sample).force_quit_at(max_iterations);
+        b.preprocess();
+        for round in 1..=max_iterations {
+            learner.round.set(round);
+            if b.boost(&per_class, round).is_break() {
+                break;
+            }
+        }
+        let stop = multiclass_stop(b.stop_reason());
+        (b.postprocess(), stop)
+    }));
+    if let Some(error) = learner.error.into_inner() {
+        return Err(error);
+    }
+    let (mut model, stop_reason) = result.map_err(panic_error)?;
+    let selected = model
+        .hypotheses
+        .iter()
+        .map(|h| (h.hypothesis.index, h.class))
+        .collect();
+    // The other hypotheses are not needed for predictions.
+    for (index, h) in model.hypotheses.iter_mut().enumerate() {
+        h.hypothesis.index = index;
+    }
+    Ok(PerClassModel {
+        weights: model.weights.clone(),
+        model,
+        scores: learner.scores,
+        selected,
+        n_iterations: learner.round.get(),
+        stop_reason,
+    })
+}
+
 #[pymodule]
 fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(train, m)?)?;
+    m.add_function(wrap_pyfunction!(train_regression, m)?)?;
+    m.add_function(wrap_pyfunction!(fit_multiclass_naive_bayes, m)?)?;
+    m.add_function(wrap_pyfunction!(train_adaboost_m2_per_class, m)?)?;
+    m.add_function(wrap_pyfunction!(train_multiclass, m)?)?;
+    m.add_function(wrap_pyfunction!(train_adaboost_m2, m)?)?;
+    m.add_function(wrap_pyfunction!(fit_multiclass_tree, m)?)?;
     m.add_function(wrap_pyfunction!(fit_tree, m)?)?;
     m.add_function(wrap_pyfunction!(fit_bounded_linear, m)?)?;
     m.add_function(wrap_pyfunction!(fit_logistic_regression, m)?)?;
@@ -1268,5 +1980,6 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Model>()?;
     m.add_class::<NativeClassifier>()?;
     m.add_class::<NativeRegressor>()?;
+    m.add_class::<RegressionModel>()?;
     Ok(())
 }

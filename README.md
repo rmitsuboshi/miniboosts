@@ -108,7 +108,8 @@ and `decision_function(X)`. Weak learners can be native Rust learners
 Bayes, RBF bumps, finite classes) or compatible custom Python/sklearn
 estimators; confidence values are strictly
 validated in [-1, +1]. Gradient boosting and LogitBoost use regression weak
-learners (the native regression tree or sklearn regressors). Binary labels are encoded with a mapping warning and
+learners (the native regression tree or sklearn regressors). AdaBoost.M1, SAMME, and
+AdaBoost.M2 take any number of classes. Binary labels are encoded with a mapping warning and
 restored on prediction.
 
 Install it from PyPI (prebuilt wheels for Linux, macOS, and Windows):
@@ -181,6 +182,24 @@ Import these types from `miniboosts` or `miniboosts::prelude`:
 | `MajorityOfFive` | [Høgsgaard, Larsen, and Mathiasen][majorityoffive] |
 | `LarsenRitzert` | [Larsen and Ritzert][larsenritzert] |
 
+Multi-class boosters take a `Sample<Multiclass>` (class indices `0..K`; map other
+labels with `MulticlassEncoding`) and return a `MulticlassClassifier`:
+
+| Type | Source |
+| --- | --- |
+| `AdaBoostM1` (needs weak classifiers with error below 1/2) | [Freund and Schapire][adaboost] |
+| `AdaBoostM2` (pseudo-loss; the weak learner receives a cost per example and class) | [Freund and Schapire][adaboost] |
+| `Samme` (needs error below 1 - 1/K; no training-error bound) | [Zhu, Zou, Rosset, and Hastie][samme] |
+
+Regression boosters take a `Sample<Real>` (any finite targets) and return a
+`Regressor`:
+
+| Type | Source |
+| --- | --- |
+| `AdaBoostR2` | [Drucker][adaboostr2] |
+| `GradientBoostingRegression` (squared, absolute, Huber; optional subsampling) | [Friedman][gbm], [Friedman][stochasticgbm] |
+| `NgBoost` (Normal predictive distribution: mean and standard deviation) | [Duan et al.][ngboost] |
+
 `MajorityOfFive` and `LarsenRitzert` are sample-optimal weak-to-strong learners
 that take a majority vote of boosters run on sub-samples. They take the booster
 as a closure (`.booster(|part, weak_learner| ...)`), so any booster above can be
@@ -200,7 +219,10 @@ Bayes), `TwoLayerNetwork` (a network with one hidden layer trained with
 [Adam][adam] or [ADOPT][adopt], negated if its edge is negative and retrained
 if its edge is too small, with no edge guarantee), and `RegressionTreeBuilder` (a weighted least-squares regression tree for
 `GradientBoosting` and `LogitBoost`, which fit real-valued responses and return
-an `AdditiveModel`). `WeakLearnerUnion` runs several of these learners and returns
+an `AdditiveModel`). For `K` classes, `MulticlassTreeBuilder` grows a weighted
+classification tree and `MulticlassNaiveBayes` fits weighted Gaussian naive Bayes
+(AdaBoost.M1, SAMME); `CostSensitiveTreeBuilder` grows a tree of least total cost
+and `PerClass` uses any binary weak learner (AdaBoost.M2). `WeakLearnerUnion` runs several of these learners and returns
 the candidate with the largest edge in each round. `BoostedLearner` turns a
 booster with its weak learner into a weak learner: it runs the booster on rows
 resampled from the distribution, so boosters can be nested. Implement
@@ -313,8 +335,12 @@ MiniBoosts is licensed under [MIT](https://github.com/rmitsuboshi/miniboosts/blo
 [arcgv]: https://doi.org/10.1162/089976699300016106
 [bbm]: https://doi.org/10.1006/inco.1995.1136
 [brownboost]: https://doi.org/10.1023/A:1010852229904
+[samme]: https://doi.org/10.4310/SII.2009.v2.n3.a8
 [robustboost]: https://arxiv.org/abs/0905.2138
 [gbm]: https://doi.org/10.1214/aos/1013203451
+[stochasticgbm]: https://doi.org/10.1016/S0167-9473(01)00065-2
+[adaboostr2]: https://bibtex.github.io/ICML-1997-Drucker.html
+[ngboost]: https://arxiv.org/abs/1910.03225
 [logitboost]: https://doi.org/10.1214/aos/1016218223
 [majorityoffive]: https://arxiv.org/abs/2408.17148
 [larsenritzert]: https://arxiv.org/abs/2206.01563

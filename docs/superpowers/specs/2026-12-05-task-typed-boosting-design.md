@@ -170,6 +170,8 @@ pub trait Problem {
 | `Pairwise` | Ranking | `[(usize, usize, f64)]`: distribution over pairs | RankBoost |
 | `Weighted<Ranking>` | Ranking | `[f64]`: per-example weights | RankBoost.B (bipartite) |
 
+`LabelWeighted` is superseded by `CostSensitive`, which carries the same data.
+
 Only the first three are implemented this round; the others are defined (or
 reserved in documentation) to verify the trait shapes fit them.
 
@@ -193,6 +195,8 @@ only `produce` is required. A decision tree, for example:
 
 - `impl WeakLearner<Weighted<Binary>> for DecisionTree` → `DecisionTreeClassifier` (today's code);
 - `impl WeakLearner<Weighted<Multiclass>> for DecisionTree` → a multi-class tree (phase 2);
+  superseded: two impls break type inference of `tree.produce(..)`, so the
+  multi-class tree is a type of its own;
 - the regression tree keeps `impl WeakLearner<Weighted<Real>>`.
 
 Shared code between those impls (splitting, binning) stays inside the tree

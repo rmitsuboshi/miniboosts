@@ -26,6 +26,9 @@ const CURVE_CAP: usize = 200;
 const FRAME_CAP: usize = 60;
 use wasm_bindgen::prelude::*;
 
+mod multiclass;
+mod regression;
+
 /// Result of one training run.
 #[wasm_bindgen]
 pub struct Fit {
@@ -317,14 +320,18 @@ pub fn train(
 /// The points of a `resolution × resolution` grid over `[-1, 1]^2`,
 /// row-major from `(-1, 1)` (top-left) to `(1, -1)` (bottom-right).
 fn square_grid(resolution: usize) -> Result<Features, JsError> {
+    Features::from_dense(&grid_rows(resolution)).map_err(|e| JsError::new(&e))
+}
+
+/// The points of [`square_grid`], row by row.
+fn grid_rows(resolution: usize) -> Vec<Vec<f64>> {
     let step = 2.0 / (resolution - 1) as f64;
-    let rows = (0..resolution)
+    (0..resolution)
         .flat_map(|r| {
             let y = 1.0 - r as f64 * step;
             (0..resolution).map(move |c| vec![-1.0 + c as f64 * step, y])
         })
-        .collect::<Vec<_>>();
-    Features::from_dense(&rows).map_err(|e| JsError::new(&e))
+        .collect()
 }
 
 /// The weak learner and its parameters, read once from JavaScript, so that
