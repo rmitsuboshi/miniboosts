@@ -111,7 +111,7 @@ on the Binary board, plus an ROC curve) and add graded relevance later.
 | Regression tree | `Weighted<Real>` | ✓ | Add gradient + hessian leaf values for second-order steps. |
 | Vector-valued (Hamming) tree | `LabelWeighted` | — | For AdaBoost.MH `kegl2014return`. |
 | Multinomial logistic regression | `Weighted<Multiclass>` | — | Small, smooth weak learner for the demo. |
-| Naive Bayes (K classes) | `Weighted<Multiclass>` | binary only | Direct extension. |
+| Naive Bayes (K classes) | `Weighted<Multiclass>` | ✓ | **Implemented** (`MulticlassNaiveBayes`). |
 | Weak ranker (threshold on one feature) | `Pairwise`, `Weighted<Ranking>` | — | RankBoost's weak learner. |
 | Linear regressor | `Weighted<Real>` | partial | Weighted least squares; for L2Boost on linear bases. |
 
