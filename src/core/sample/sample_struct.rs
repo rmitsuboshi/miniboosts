@@ -9,7 +9,7 @@ use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
 use super::feature::*;
-use crate::core::label::{Binary, BinaryEncoding, Label};
+use crate::core::label::{Binary, BinaryEncoding, Label, Multiclass, MulticlassEncoding};
 use rayon::prelude::*;
 
 /// A column-oriented set of `m` examples with `n` features, without labels.
@@ -740,6 +740,37 @@ impl Features {
         features.with_labels(encoding.encode(&values)?)
     }
 
+    /// Moves the column named `column` out of the features and encodes it
+    /// with `encoding` as the labels of a [`Sample<Multiclass>`]. The number
+    /// of classes is that of `encoding`, even if the column lacks some class.
+    ///
+    /// # Errors
+    /// Returns an error if no column is named `column` or it holds a value
+    /// that `encoding` does not map.
+    ///
+    /// # Examples
+    /// ```
+    /// use std::io::BufReader;
+    /// use miniboosts::{Features, MulticlassEncoding};
+    ///
+    /// let csv = b"x,class\n0,1\n1,3\n";
+    /// let encoding = MulticlassEncoding::new(vec![1.0, 2.0, 3.0]).unwrap();
+    /// let sample = Features::from_reader(BufReader::new(&csv[..]), true)
+    ///     .unwrap()
+    ///     .set_multiclass_target("class", &encoding)
+    ///     .unwrap();
+    /// assert_eq!(sample.target().labels(), &[0, 2]);
+    /// assert_eq!(sample.target().n_class(), 3);
+    /// ```
+    pub fn set_multiclass_target(
+        self,
+        column: &str,
+        encoding: &MulticlassEncoding,
+    ) -> Result<Sample<Multiclass>, String> {
+        let (features, values) = self.take_column(column)?;
+        features.with_multiclass_labels(&values, encoding)
+    }
+
     /// Removes the column named `column` and returns the remaining features
     /// and the column's values.
     fn take_column(mut self, column: &str) -> Result<(Self, Vec<f64>), String> {
@@ -789,6 +820,30 @@ impl Features {
         Ok(Sample {
             features: self,
             target,
+        })
+    }
+
+    /// Makes a [`Sample<Multiclass>`] of `self` and the labels `values` (one
+    /// per example), encoded with `encoding`, which also fixes the number of
+    /// classes.
+    ///
+    /// # Errors
+    /// Returns an error if `values` does not have one value per example or
+    /// holds a value that `encoding` does not map.
+    ///
+    /// # Examples
+    /// See [`MulticlassEncoding`].
+    pub fn with_multiclass_labels(
+        self,
+        values: &[f64],
+        encoding: &MulticlassEncoding,
+    ) -> Result<Sample<Multiclass>, String> {
+        if values.len() != self.n_sample {
+            return Err("the target needs one label per row".into());
+        }
+        Ok(Sample {
+            target: encoding.encode(values)?,
+            features: self,
         })
     }
 
@@ -1408,6 +1463,30 @@ impl Features {
             "dummy_label needs the features of `Sample::dummy`"
         );
         if row < self.n_sample / 2 { 1.0 } else { -1.0 }
+    }
+}
+
+impl Sample<Multiclass> {
+    /// Checks that the sample can train a multi-class booster: at least two
+    /// different classes occur.
+    ///
+    /// # Panics
+    /// Panics if fewer than two classes occur.
+    ///
+    /// # Examples
+    /// ```
+    /// use miniboosts::{Multiclass, Sample};
+    ///
+    /// let rows = [vec![0.0], vec![1.0]];
+    /// let sample = Sample::<Multiclass>::from_dense(&rows, &[0.0, 1.0]).unwrap();
+    /// sample.assert_multiple_classes();
+    /// ```
+    pub fn assert_multiple_classes(&self) {
+        let labels = self.target.labels();
+        assert!(
+            labels.iter().any(|y| *y != labels[0]),
+            "the training sample needs examples of at least two classes"
+        );
     }
 }
 

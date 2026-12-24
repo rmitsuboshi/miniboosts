@@ -4,16 +4,16 @@
 //! - [`Features`], [`Sample`], [`Feature`], and
 //!   [`SampleReader`]: column-oriented data (features alone, or with a
 //!   target) and file readers (CSV and SVMlight).
-//! - [`Label`] ([`Binary`], [`Real`]) and [`BinaryEncoding`]: what a target
-//!   means, checked when a sample is made, and a map from two other label
-//!   values to `±1`.
+//! - [`Label`] ([`Binary`], [`Real`], [`Multiclass`]), [`BinaryEncoding`], and
+//!   [`MulticlassEncoding`]: what a target means, checked when a sample is
+//!   made, and maps from other label values to `±1` or class indices.
 //! - [`Problem`] ([`Weighted`]): what a booster asks of its weak learner.
 //! - [`Booster`] and
 //!   [`WeakLearner`]: the two players of the
 //!   boosting protocol, matched by their problem, and [`DynWeakLearner`], a
 //!   borrowed weak learner of erased type.
-//! - [`Classifier`] and
-//!   [`Regressor`]: prediction traits for hypotheses.
+//! - [`Classifier`], [`Regressor`], [`MulticlassClassifier`], and
+//!   [`LabelScorer`]: prediction traits for hypotheses.
 //! - [`CurrentHypothesis`]: a snapshot of a
 //!   booster's model during training, used by [`crate::Logger`].
 //! - [`constants`]: default parameters and numerical
@@ -40,7 +40,9 @@ pub mod weak_learner;
 
 pub use tools::{binning, checkers, helpers, tree};
 
-pub use label::{Binary, BinaryEncoding, Label, Real};
+pub use label::{
+    Binary, BinaryEncoding, Label, Multiclass, MulticlassEncoding, MulticlassTarget, Real,
+};
 pub use sample::{Feature, Features, Sample, SampleReader};
 
 pub use problem::{Problem, Weighted};
@@ -48,7 +50,7 @@ pub use weak_learner::{DynWeakLearner, WeakLearner};
 
 pub use booster::Booster;
 
-pub use hypothesis::{Classifier, Regressor};
+pub use hypothesis::{Classifier, LabelScorer, MulticlassClassifier, Regressor};
 
 /// A snapshot of a booster's current model, used by experiment loggers.
 ///

@@ -1,5 +1,6 @@
-//! Prediction traits: [`Classifier`] for confidence-rated binary classifiers
-//! and [`Regressor`] for real-valued predictors.
+//! Prediction traits: [`Classifier`] for confidence-rated binary classifiers,
+//! [`Regressor`] for real-valued predictors, and [`MulticlassClassifier`] and
+//! [`LabelScorer`] for `K` classes.
 use crate::core::Features;
 use std::sync::Arc;
 
@@ -180,5 +181,73 @@ pub trait Regressor {
         (0..n_sample)
             .map(|row| self.predict(sample, row))
             .collect::<Vec<_>>()
+    }
+}
+
+/// A classifier over `K` classes, which predicts a class index.
+///
+/// # Examples
+/// ```
+/// use miniboosts::{Features, MulticlassClassifier};
+///
+/// /// The integer part of `x`, as a class among 0, 1, and 2.
+/// struct Floor;
+/// impl MulticlassClassifier for Floor {
+///     fn predict(&self, sample: &Features, row: usize) -> usize {
+///         sample["feature_0"][row].clamp(0.0, 2.0) as usize
+///     }
+/// }
+///
+/// let x = Features::from_dense(&[vec![0.3], vec![1.7], vec![9.0]]).unwrap();
+/// assert_eq!(Floor.predict_all(&x), vec![0, 1, 2]);
+/// ```
+pub trait MulticlassClassifier {
+    /// Predicts the class index of the example at index `row` of `sample`.
+    fn predict(&self, sample: &Features, row: usize) -> usize;
+
+    /// Returns [`MulticlassClassifier::predict`] for every example of
+    /// `sample`, in row order.
+    fn predict_all(&self, sample: &Features) -> Vec<usize> {
+        (0..sample.shape().0)
+            .map(|row| self.predict(sample, row))
+            .collect()
+    }
+}
+
+/// A hypothesis `h : X × Y → R` that scores every class of an example.
+///
+/// A classifier is the special case `h(x, l) = 1` if it predicts `l` and `0`
+/// otherwise. There is no blanket implementation, because a combined
+/// hypothesis predicts a class and has scores of its own.
+///
+/// # Examples
+/// ```
+/// use miniboosts::{Features, LabelScorer};
+///
+/// /// Scores the class 1 by `x` and the others by 0.
+/// struct VoteForOne;
+/// impl LabelScorer for VoteForOne {
+///     fn score(&self, sample: &Features, row: usize, label: usize) -> f64 {
+///         if label == 1 { sample["feature_0"][row] } else { 0.0 }
+///     }
+/// }
+///
+/// let x = Features::from_dense(&[vec![0.5], vec![-1.0]]).unwrap();
+/// // One row of scores per example.
+/// assert_eq!(VoteForOne.scores_all(&x, 2), vec![0.0, 0.5, 0.0, -1.0]);
+/// ```
+pub trait LabelScorer {
+    /// Returns the score of the class `label` for the example at index `row`
+    /// of `sample`.
+    fn score(&self, sample: &Features, row: usize, label: usize) -> f64;
+
+    /// Returns the scores of the classes `0..n_class` for every example: the
+    /// score of class `l` for row `i` is at `i * n_class + l`. An override must
+    /// return the same values as [`LabelScorer::score`].
+    fn scores_all(&self, sample: &Features, n_class: usize) -> Vec<f64> {
+        (0..sample.shape().0)
+            .flat_map(|row| (0..n_class).map(move |label| (row, label)))
+            .map(|(row, label)| self.score(sample, row, label))
+            .collect()
     }
 }

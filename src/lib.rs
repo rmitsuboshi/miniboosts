@@ -12,12 +12,13 @@ pub mod weak_learners;
 pub mod prelude;
 
 pub use crate::core::{
-    Binary, BinaryEncoding, Booster, Classifier, DynWeakLearner, Features, Label, Problem, Real,
+    Binary, BinaryEncoding, Booster, Classifier, DynWeakLearner, Features, Label, LabelScorer,
+    Multiclass, MulticlassClassifier, MulticlassEncoding, MulticlassTarget, Problem, Real,
     Regressor, Sample, SampleReader, WeakLearner, Weighted,
 };
 pub use crate::hypotheses::{
     AdditiveModel, MajorityVote, NaiveAggregation, NormalModel, ScoreLink, WeightedMajority,
-    WeightedMedian,
+    WeightedMedian, WeightedPlurality, WeightedScores,
 };
 pub use crate::logging::*;
 pub use crate::optimization::*;
