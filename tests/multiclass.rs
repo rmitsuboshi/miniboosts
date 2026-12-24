@@ -623,3 +623,152 @@ fn a_split_keeps_k_and_models_can_be_saved() {
         serde_json::from_str(&json).unwrap();
     assert_eq!(f.predict_all(&sample), g.predict_all(&sample));
 }
+
+/// The least cost of any hypothesis `[l = r] (±h_j)` for given confidences.
+fn least_cost(costs: &CostMatrix, columns: &[Vec<f64>], k: usize) -> f64 {
+    let mut best = f64::INFINITY;
+    for column in columns {
+        for r in 0..k {
+            let cost: f64 = column
+                .iter()
+                .enumerate()
+                .map(|(i, h)| costs.row(i)[r] * h)
+                .sum();
+            best = best.min(-cost.abs());
+        }
+    }
+    best
+}
+
+#[test]
+fn rbf_bumps_work_per_class_and_are_optimal() {
+    let sample = noisy(40, 3, 4);
+    // The labels the bumps are built with do not matter.
+    let labels = (0..40).map(|i| if i % 3 == 0 { 1. } else { -1. }).collect();
+    let binary = sample.with_target::<Binary>(labels);
+    let bumps = RbfClassBuilder::new(&binary).bandwidth(0.3).build();
+    let columns: Vec<Vec<f64>> = bumps
+        .hypotheses()
+        .iter()
+        .map(|h| h.confidence_all(&sample))
+        .collect();
+    let mut rng = Rng(9);
+    let costs = (0..120).map(|_| rng.next() - 0.5).collect();
+    let costs = CostMatrix::new(costs, 3).unwrap();
+    let learner = PerClass::new(bumps);
+    let scores = learner.produce(&sample, &costs).scores_all(&sample, 3);
+    let cost: f64 = (0..40)
+        .flat_map(|i| (0..3).map(move |l| (i, l)))
+        .map(|(i, l)| costs.row(i)[l] * scores[i * 3 + l])
+        .sum();
+    let best = least_cost(&costs, &columns, 3);
+    // Sums of 40 terms of size at most 1/2.
+    assert!((cost - best).abs() < 1e-12, "{cost} {best}");
+}
+
+#[test]
+fn every_binary_learner_works_per_class() {
+    // Three separate groups of points in the plane.
+    let mut rng = Rng(21);
+    let centers = [[0., 0.], [3., 0.], [0., 3.]];
+    let rows: Vec<Vec<f64>> = (0..45)
+        .map(|i| centers[i % 3].map(|c| c + rng.next() - 0.5).to_vec())
+        .collect();
+    let y: Vec<f64> = (0..45).map(|i| (i % 3) as f64).collect();
+    let sample = Data::from_dense(&rows, &y).unwrap();
+    let binary = sample.with_target::<Binary>(vec![1.; 45]);
+
+    fn error<W>(sample: &Data, learner: W) -> f64
+    where
+        W: WeakLearner<Weighted<Binary>>,
+        W::Hypothesis: Classifier + Clone,
+    {
+        let f = AdaBoostM2::init(sample)
+            .force_quit_at(30)
+            .run(&PerClass::new(learner));
+        training_error(sample, &f)
+    }
+    let bumps = || RbfClassBuilder::new(&binary).bandwidth(1.).build();
+    assert_eq!(error(&sample, bumps()), 0.);
+    assert_eq!(error(&sample, NaiveBayes::new()), 0.);
+    assert_eq!(error(&sample, LogisticRegression::new()), 0.);
+    assert_eq!(error(&sample, BoundedLinear::new()), 0.);
+}
+
+#[test]
+fn naive_bayes_with_two_classes_equals_the_binary_one() {
+    let mut rng = Rng(5);
+    let rows: Vec<Vec<f64>> = (0..50)
+        .map(|_| vec![rng.next(), rng.next() - 0.5])
+        .collect();
+    let y: Vec<f64> = (0..50).map(|i| f64::from(i % 5 < 2)).collect();
+    let mut d: Vec<f64> = (0..50).map(|_| rng.next()).collect();
+    d[7] = 0.;
+    let sample = Data::from_dense(&rows, &y).unwrap();
+    let binary = sample.with_target::<Binary>(y.iter().map(|y| 2. * y - 1.).collect());
+    let h = MulticlassNaiveBayes::new().produce(&sample, &d);
+    let g = NaiveBayes::new().produce(&binary, &d);
+    let expected: Vec<usize> = g
+        .confidence_all(&binary)
+        .iter()
+        .map(|&c| usize::from(c > 0.))
+        .collect();
+    assert_eq!(h.predict_all(&sample), expected);
+    assert!(expected.contains(&0) && expected.contains(&1));
+}
+
+#[test]
+fn naive_bayes_boundaries_by_hand() {
+    // Weighted means 0, 4, 10 and variances 1, 1, 1 (weights ±1 around each).
+    let rows: Vec<Vec<f64>> = [-1., 1., 3., 5., 9., 11.].map(|x| vec![x]).to_vec();
+    let sample = Data::from_dense(&rows, &[0., 0., 1., 1., 2., 2.]).unwrap();
+    let points = |xs: &[f64]| {
+        Features::from_dense(&xs.iter().map(|&x| vec![x]).collect::<Vec<_>>()).unwrap()
+    };
+    // Equal priors: the boundaries are the midpoints 2 and 7.
+    let learner = MulticlassNaiveBayes::new();
+    let h = learner.produce(&sample, &[1. / 6.; 6]);
+    assert_eq!(
+        h.predict_all(&points(&[1.99, 2.01, 6.99, 7.01])),
+        [0, 1, 1, 2]
+    );
+    // Priors 0.6 and 0.2 for classes 0 and 1 move the first boundary to
+    // 2 + ln(3) / 4 = 2.2747.
+    let h = learner.produce(&sample, &[0.3, 0.3, 0.1, 0.1, 0.1, 0.1]);
+    assert_eq!(h.predict_all(&points(&[2.27, 2.28])), [0, 1]);
+    // A class without weight is never predicted.
+    let h = learner.produce(&sample, &[0.25, 0.25, 0., 0., 0.25, 0.25]);
+    assert_eq!(h.predict_all(&points(&[4., 4.9, 5.1])), [0, 0, 2]);
+    // A single class with weight.
+    let h = learner.produce(&sample, &[0., 0., 1., 0., 0., 0.]);
+    assert_eq!(h.predict_all(&points(&[-50., 50.])), [1, 1]);
+}
+
+#[test]
+fn naive_bayes_reads_sparse_features_and_can_be_saved() {
+    let columns = vec![vec![0., 0., 0., 2., 0., 3.], vec![1., 0., 2., 0., 0., 0.]];
+    let y = [0., 1., 0., 2., 1., 2.];
+    let dense = Data::from_columns(columns, &y).unwrap();
+    let sparse = Data::from_csc(6, &[0, 2, 4], &[3, 5, 0, 2], &[2., 3., 1., 2.], &y).unwrap();
+    let learner = MulticlassNaiveBayes::new().var_smoothing(0.1);
+    let d = [0.1, 0.2, 0.1, 0.3, 0.2, 0.1];
+    let h = learner.produce(&sparse, &d);
+    assert_eq!(h.predict_all(&sparse), vec![0, 1, 0, 2, 1, 2]);
+    for s in [&dense, &sparse] {
+        let rows: Vec<usize> = (0..6).map(|i| h.predict(s, i)).collect();
+        assert_eq!(h.predict_all(s), rows);
+        assert_eq!(learner.produce(s, &d).predict_all(s), rows);
+    }
+    let json = serde_json::to_string(&h).unwrap();
+    let back: miniboosts::MulticlassNaiveBayesClassifier = serde_json::from_str(&json).unwrap();
+    assert_eq!(h, back);
+}
+
+#[test]
+fn naive_bayes_rejects_invalid_distributions() {
+    let sample = line(&[0., 1.]);
+    let learner = MulticlassNaiveBayes::new();
+    for d in [vec![0., 0.], vec![-1., 2.], vec![f64::NAN, 1.], vec![1.]] {
+        assert!(std::panic::catch_unwind(|| learner.produce(&sample, &d)).is_err());
+    }
+}

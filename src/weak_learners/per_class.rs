@@ -39,6 +39,13 @@ use serde::{Deserialize, Serialize};
 /// let stump = DecisionTreeBuilder::new(&sample).max_depth(1).build();
 /// let f = AdaBoostM2::init(&sample).force_quit_at(20).run(&PerClass::new(stump));
 /// assert_eq!(f.predict_all(&sample), vec![0, 0, 1, 1, 2, 2]);
+///
+/// // A learner built from a binary sample, here Gaussian bumps, takes the
+/// // same features with any labels ±1; every call brings its own labels.
+/// let binary = sample.with_target::<Binary>(vec![1.0; 6]);
+/// let bumps = RbfClassBuilder::new(&binary).bandwidth(0.5).build();
+/// let f = AdaBoostM2::init(&sample).force_quit_at(20).run(&PerClass::new(bumps));
+/// assert_eq!(f.predict_all(&sample), vec![0, 0, 1, 1, 2, 2]);
 /// ```
 #[derive(Debug, Clone)]
 pub struct PerClass<W> {

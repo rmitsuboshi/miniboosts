@@ -220,9 +220,9 @@ Bayes), `TwoLayerNetwork` (a network with one hidden layer trained with
 if its edge is too small, with no edge guarantee), and `RegressionTreeBuilder` (a weighted least-squares regression tree for
 `GradientBoosting` and `LogitBoost`, which fit real-valued responses and return
 an `AdditiveModel`). For `K` classes, `MulticlassTreeBuilder` grows a weighted
-classification tree (AdaBoost.M1, SAMME), `CostSensitiveTreeBuilder` a tree of least
-total cost (AdaBoost.M2), and `PerClass` uses any binary weak learner for
-AdaBoost.M2. `WeakLearnerUnion` runs several of these learners and returns
+classification tree and `MulticlassNaiveBayes` fits weighted Gaussian naive Bayes
+(AdaBoost.M1, SAMME); `CostSensitiveTreeBuilder` grows a tree of least total cost
+and `PerClass` uses any binary weak learner (AdaBoost.M2). `WeakLearnerUnion` runs several of these learners and returns
 the candidate with the largest edge in each round. `BoostedLearner` turns a
 booster with its weak learner into a weak learner: it runs the booster on rows
 resampled from the distribution, so boosters can be nested. Implement

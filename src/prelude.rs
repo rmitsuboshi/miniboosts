@@ -17,7 +17,8 @@
 //!   [`DecisionTreeBuilder`], [`SplitBy`], and [`LeafConfidence`], [`FiniteClass`],
 //!   [`RbfClassBuilder`], [`BoundedLinear`], [`LogisticRegression`] with
 //!   [`LinearOutput`], [`NaiveBayes`], [`RegressionTreeBuilder`],
-//!   [`MulticlassTreeBuilder`], [`CostSensitiveTreeBuilder`], [`PerClass`],
+//!   [`MulticlassTreeBuilder`], [`MulticlassNaiveBayes`],
+//!   [`CostSensitiveTreeBuilder`], [`PerClass`],
 //!   [`TwoLayerNetwork`], [`WeakLearnerUnion`], and [`BoostedLearner`].
 //!
 //! It does **not** import [`Sample`](crate::Sample),
@@ -89,6 +90,7 @@ pub use crate::boosters::regression::ngboost::NgBoost;
 pub use crate::weak_learners::boosted::BoostedLearner;
 pub use crate::weak_learners::finite_class::FiniteClass;
 pub use crate::weak_learners::linear::{BoundedLinear, LinearOutput, LogisticRegression};
+pub use crate::weak_learners::multiclass_naive_bayes::MulticlassNaiveBayes;
 pub use crate::weak_learners::naive_bayes::NaiveBayes;
 pub use crate::weak_learners::neural_network::TwoLayerNetwork;
 pub use crate::weak_learners::per_class::PerClass;

@@ -146,9 +146,10 @@ class occurs; for other label values, or a split that may lack a class, make a
 - Problems: `Weighted<Multiclass>` (a distribution over the examples; M1,
   SAMME) and `CostSensitive` (a `CostMatrix`, one cost per example and class;
   M2).
-- Weak learners: `MulticlassTree` for the former; `CostSensitiveTree`, or any
-  binary weak learner through `PerClass`, for the latter. `DecisionTree` stays
-  binary.
+- Weak learners: `MulticlassTree` and `MulticlassNaiveBayes` for the former;
+  `CostSensitiveTree`, or any binary weak learner through `PerClass`, for the
+  latter. `DecisionTree` stays binary. For `PerClass`, `FiniteClass` (and so
+  the RBF class) accepts its training sample with other labels.
 - Hypotheses: the traits `MulticlassClassifier` (predicts a class) and
   `LabelScorer` (scores each class), and the outputs `WeightedPlurality` and
   `WeightedScores`, which implement both.

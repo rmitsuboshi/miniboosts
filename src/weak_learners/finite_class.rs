@@ -91,8 +91,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 ///
 /// # Limitations
 /// - [`produce`](WeakLearner::produce) uses the margins cached at
-///   construction. It must be called with the same training sample; this
-///   is checked only through its size and labels.
+///   construction. It must be called with the same training sample, which
+///   is checked only through its size and labels, or with a copy of it that
+///   has other labels `±1` ([`Sample::with_target`], as
+///   [`PerClass`](crate::PerClass) makes), which is recognized by the shared
+///   features.
 /// - Each call takes `O(m k)` time, and the cache holds `m k` values
 ///   (`8 m k` bytes) for `m` examples and `k` hypotheses.
 /// - Confidences must be finite and lie in `[-1, 1]`, the range the
@@ -131,6 +134,9 @@ pub struct FiniteClass<H> {
     margins: Vec<Vec<f64>>,
     // Training labels, to check that `produce` gets the same sample.
     target: Vec<f64>,
+    // The training features, to recognize the sample under other labels.
+    // Shared with the sample, not copied.
+    features: Features,
     with_negations: bool,
     rule: Rule,
     // Calls in which no member had edge at least `γ` under an adversarial
@@ -190,6 +196,7 @@ impl<H: Classifier> FiniteClass<H> {
             hypotheses,
             margins,
             target,
+            features: sample.features_only().clone(),
             with_negations: false,
             rule: Rule::Strongest,
             violations: AtomicUsize::new(0),
@@ -404,13 +411,25 @@ where
     ///
     /// # Panics
     /// Panics if `sample` differs from the training sample in size or
-    /// labels, or `dist` has the wrong length.
+    /// labels and is not a copy of it made by [`Sample::with_target`], or if
+    /// `dist` has the wrong length.
     fn produce(&self, sample: &Sample, dist: &[f64]) -> Self::Hypothesis {
-        assert!(
-            sample.target() == self.target.as_slice(),
-            "FiniteClass must be called with its training sample"
-        );
-        let edges = self.edges(dist);
+        let edges = if sample.target() == self.target.as_slice() {
+            self.edges(dist)
+        } else {
+            assert!(
+                sample.same_features(&self.features) && sample.target().len() == dist.len(),
+                "FiniteClass must be called with its training sample"
+            );
+            // The margin for the label y' is y' h(x) = (y y') y h(x), since
+            // y = ±1: the sign goes into the weight.
+            let signed: Vec<f64> = dist
+                .iter()
+                .zip(self.target.iter().zip(sample.target().iter()))
+                .map(|(d, (y, other))| d * y * other)
+                .collect();
+            self.edges(&signed)
+        };
         // Members in tie-breaking order: by index, `+h_j` before `-h_j`.
         let members = edges.iter().enumerate().flat_map(|(j, &edge)| {
             let negation = self.with_negations.then_some((j, -1.0, -edge));
@@ -678,5 +697,28 @@ mod tests {
             let result = std::panic::catch_unwind(|| learner.weakest_with_edge(gamma));
             assert!(result.is_err());
         }
+    }
+
+    #[test]
+    fn other_labels_need_the_same_features() {
+        let sample = Sample::dummy(4); // +1, +1, -1, -1
+        let columns = vec![vec![1.0, 1.0, -1.0, -1.0], vec![1.0, -0.5, 1.0, -1.0]];
+        let learner = FiniteClass::from_table(&sample, columns).with_negations();
+        let d = [0.25; 4];
+        assert_eq!(learner.produce(&sample, &d).index, 0);
+        // Labels +, -, +, -: edges 0 and 0.875; negated labels: -h_1.
+        let other = sample.with_target(vec![1.0, -1.0, 1.0, -1.0]);
+        let h = learner.produce(&other, &d);
+        assert_eq!((h.index, h.sign), (1, 1.0));
+        let other = sample.with_target(vec![-1.0, 1.0, -1.0, 1.0]);
+        let h = learner.produce(&other, &d);
+        assert_eq!((h.index, h.sign), (1, -1.0));
+
+        let unrelated = Sample::from_dense(
+            &[vec![0.0], vec![1.0], vec![2.0], vec![3.0]],
+            &[1.0, -1.0, 1.0, -1.0],
+        );
+        let call = std::panic::AssertUnwindSafe(|| learner.produce(&unrelated.unwrap(), &d));
+        assert!(std::panic::catch_unwind(call).is_err());
     }
 }

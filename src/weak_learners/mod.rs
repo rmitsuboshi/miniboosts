@@ -17,7 +17,8 @@
 //!   training examples;
 //! - [`linear`]: bounded linear functions (exact edge maximization) and
 //!   weighted logistic regression (halfspaces or `tanh` rules);
-//! - [`naive_bayes`]: weighted Gaussian naive Bayes;
+//! - [`naive_bayes`]: weighted Gaussian naive Bayes, and
+//!   [`multiclass_naive_bayes`] for `K` classes;
 //! - [`neural_network`]: a network with one hidden layer, trained with
 //!   Adam or ADOPT;
 //! - [`union`]: the candidate with the largest edge among other weak
@@ -31,6 +32,7 @@
 pub mod boosted;
 pub mod finite_class;
 pub mod linear;
+pub mod multiclass_naive_bayes;
 pub mod naive_bayes;
 pub mod neural_network;
 pub mod per_class;

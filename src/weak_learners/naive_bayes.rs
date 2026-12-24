@@ -3,7 +3,8 @@
 //! [`NaiveBayes`] fits, under a booster's distribution `d`, a class prior
 //! and an independent Gaussian per feature and class, and returns a
 //! [`NaiveBayesClassifier`] whose confidence is the difference of the two
-//! posterior class probabilities.
+//! posterior class probabilities. For `K` classes, see
+//! [`MulticlassNaiveBayes`](crate::MulticlassNaiveBayes).
 //!
 //! # Examples
 //! ```
@@ -153,18 +154,7 @@ impl WeakLearner for NaiveBayes {
             target.iter().all(|y| *y == 1.0 || *y == -1.0),
             "naive Bayes needs labels -1 and +1"
         );
-        assert_eq!(
-            dist.len(),
-            n_examples,
-            "the distribution needs one entry per example"
-        );
-        assert!(
-            dist.iter().all(|d| d.is_finite() && *d >= 0.0),
-            "distribution entries must be finite and nonnegative"
-        );
-        let total: f64 = dist.iter().sum();
-        assert!(total > 0.0, "the distribution must have positive mass");
-        let dist: Vec<f64> = dist.iter().map(|d| d / total).collect();
+        let dist = normalized(dist, n_examples);
 
         // One list of names shared with the other hypotheses on this sample.
         let feature_names = sample.shared_names();
@@ -187,16 +177,7 @@ impl WeakLearner for NaiveBayes {
             };
         }
 
-        let largest_variance = sample
-            .weighted_mean_and_variance(&dist)
-            .iter()
-            .map(|(_, v)| *v)
-            .fold(0.0, f64::max);
-        let smoothing = if largest_variance > 0.0 {
-            self.var_smoothing * largest_variance
-        } else {
-            self.var_smoothing
-        };
+        let smoothing = smoothing_term(self.var_smoothing, sample, &dist);
         let gaussians = |y: f64| -> Vec<(f64, f64)> {
             sample
                 .weighted_mean_and_variance_for_label(y, &dist)
@@ -212,6 +193,45 @@ impl WeakLearner for NaiveBayes {
             negative: gaussians(-1.0),
         }
     }
+}
+
+/// `dist` divided by its sum.
+///
+/// # Panics
+/// Panics if `dist` does not have `n_examples` entries, or has a negative or
+/// non-finite entry, or zero sum.
+pub(super) fn normalized(dist: &[f64], n_examples: usize) -> Vec<f64> {
+    assert_eq!(
+        dist.len(),
+        n_examples,
+        "the distribution needs one entry per example"
+    );
+    assert!(
+        dist.iter().all(|d| d.is_finite() && *d >= 0.0),
+        "distribution entries must be finite and nonnegative"
+    );
+    let total: f64 = dist.iter().sum();
+    assert!(total > 0.0, "the distribution must have positive mass");
+    dist.iter().map(|d| d / total).collect()
+}
+
+/// The term `s` added to every class variance; see [`NaiveBayes`].
+pub(super) fn smoothing_term(var_smoothing: f64, sample: &Features, dist: &[f64]) -> f64 {
+    let largest_variance = sample
+        .weighted_mean_and_variance(dist)
+        .iter()
+        .map(|(_, v)| *v)
+        .fold(0.0, f64::max);
+    if largest_variance > 0.0 {
+        var_smoothing * largest_variance
+    } else {
+        var_smoothing
+    }
+}
+
+/// `ln N(x; mean, var)`.
+pub(super) fn log_density((mean, var): (f64, f64), x: f64) -> f64 {
+    -0.5 * (std::f64::consts::TAU * var).ln() - (x - mean).powi(2) / (2.0 * var)
 }
 
 /// The hypothesis of [`NaiveBayes`]: `h(x) = tanh(L(x) / 2)`, the
@@ -269,10 +289,7 @@ impl NaiveBayesClassifier {
 
     /// `ln N(x; μ_{+1,k}, σ²_{+1,k}) - ln N(x; μ_{-1,k}, σ²_{-1,k})`.
     fn log_ratio(&self, k: usize, x: f64) -> f64 {
-        let log_density = |(mean, var): (f64, f64)| {
-            -0.5 * (std::f64::consts::TAU * var).ln() - (x - mean).powi(2) / (2.0 * var)
-        };
-        log_density(self.positive[k]) - log_density(self.negative[k])
+        log_density(self.positive[k], x) - log_density(self.negative[k], x)
     }
 
     /// The log odds of every row of `columns`, of which at least one is

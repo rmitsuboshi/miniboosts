@@ -56,6 +56,9 @@ pub use crate::weak_learners::finite_class::{ClassMember, FiniteClass, TableHypo
 pub use crate::weak_learners::linear::{
     BoundedLinear, LinearClassifier, LinearOutput, LogisticRegression,
 };
+pub use crate::weak_learners::multiclass_naive_bayes::{
+    MulticlassNaiveBayes, MulticlassNaiveBayesClassifier,
+};
 pub use crate::weak_learners::naive_bayes::{NaiveBayes, NaiveBayesClassifier};
 pub use crate::weak_learners::neural_network::{TwoLayerNetwork, TwoLayerNetworkClassifier};
 pub use crate::weak_learners::per_class::{OneClassScorer, PerClass};
