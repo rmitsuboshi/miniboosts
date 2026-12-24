@@ -108,7 +108,8 @@ and `decision_function(X)`. Weak learners can be native Rust learners
 Bayes, RBF bumps, finite classes) or compatible custom Python/sklearn
 estimators; confidence values are strictly
 validated in [-1, +1]. Gradient boosting and LogitBoost use regression weak
-learners (the native regression tree or sklearn regressors). Binary labels are encoded with a mapping warning and
+learners (the native regression tree or sklearn regressors). AdaBoost.M1, SAMME, and
+AdaBoost.M2 take any number of classes. Binary labels are encoded with a mapping warning and
 restored on prediction.
 
 Install it from PyPI (prebuilt wheels for Linux, macOS, and Windows):

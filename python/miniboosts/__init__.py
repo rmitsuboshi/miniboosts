@@ -10,6 +10,7 @@ from ._estimators import (
     PredictionAdapter, MajorityOfFiveClassifier, LarsenRitzertClassifier,
     BoostedLearnerClassifier, TwoLayerNetworkClassifier,
     GradientBoostingRegressor, AdaBoostR2Regressor, NGBoostRegressor,
+    AdaBoostM1Classifier, SAMMEClassifier, AdaBoostM2Classifier, MulticlassTreeClassifier,
 )
 
 __version__ = '0.6.0'
@@ -24,4 +25,5 @@ __all__ = [
     'PredictionAdapter', 'MajorityOfFiveClassifier', 'LarsenRitzertClassifier',
     'BoostedLearnerClassifier', 'TwoLayerNetworkClassifier',
     'GradientBoostingRegressor', 'AdaBoostR2Regressor', 'NGBoostRegressor',
+    'AdaBoostM1Classifier', 'SAMMEClassifier', 'AdaBoostM2Classifier', 'MulticlassTreeClassifier',
 ]

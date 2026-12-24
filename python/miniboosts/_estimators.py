@@ -27,6 +27,11 @@ def _nonnegative_integer(name, value):
         raise ValueError(f'{name} must be a nonnegative integer')
 
 
+def _boolean(name, value):
+    if not isinstance(value, (bool, np.bool_)):
+        raise ValueError(f'{name} must be a boolean')
+
+
 def _finite_real(name, value):
     if isinstance(value, (bool, np.bool_)) or not isinstance(value, numbers.Real) or not np.isfinite(value):
         raise ValueError(f'{name} must be a finite real number')
@@ -67,7 +72,8 @@ class _SparseInput:
         return tags
 
 
-def _training_data(estimator, X, y):
+def _labeled_data(estimator, X, y):
+    """Validate (X, y); return X, the index of each label's class, and the classes."""
     # Preserve mixed Python values until validation; numpy may stringify NaN.
     raw_y = np.asarray(y, dtype=object)
     if raw_y.ndim != 1:
@@ -86,10 +92,22 @@ def _training_data(estimator, X, y):
         classes, inverse = np.unique(y, return_inverse=True)
     except TypeError as error:
         raise ValueError('class labels must have mutually comparable types') from error
+    return X, inverse.reshape(-1), classes, kinds == {numbers.Real}
+
+
+def _multiclass_data(estimator, X, y):
+    X, labels, classes, _ = _labeled_data(estimator, X, y)
+    if len(classes) < 2:
+        raise ValueError('at least two classes are required; got 1')
+    return X, labels, classes
+
+
+def _training_data(estimator, X, y):
+    X, inverse, classes, numeric = _labeled_data(estimator, X, y)
     if len(classes) != 2:
         raise ValueError(f'exactly two classes are required; got {len(classes)}')
     encoded = np.where(inverse == 0, -1.0, 1.0)
-    already_encoded = kinds == {numbers.Real} and np.array_equal(classes, [-1, 1])
+    already_encoded = numeric and np.array_equal(classes, [-1, 1])
     if not already_encoded:
         a, b = (v.item() if isinstance(v, np.generic) else v for v in classes)
         warnings.warn(
@@ -638,8 +656,7 @@ class DecisionTreeClassifier(_NativeWeakClassifier):
         _positive_integer('max_depth', self.max_depth)
         if self.split_by not in ('entropy', 'edge', 'gini', 'twoing'):
             raise ValueError('split_by must be entropy, edge, gini, or twoing')
-        if not isinstance(self.exact_splits, (bool, np.bool_)):
-            raise ValueError('exact_splits must be a boolean')
+        _boolean('exact_splits', self.exact_splits)
         if self.leaf_confidence not in ('purity', 'sign'):
             raise ValueError('leaf_confidence must be purity or sign')
 
@@ -805,6 +822,202 @@ class RBFClassifier(_NativeWeakClassifier):
         self.sign_ = model.sign
         self.assumption_violated_ = model.assumption_violated
         return model
+
+
+class MulticlassTreeClassifier(_SparseInput, ClassifierMixin, BaseEstimator):
+    """Rust decision tree for two or more classes, for the multi-class boosters.
+
+    ``split_by`` is ``"entropy"`` (default), ``"gini"``, ``"twoing"``, or
+    ``"edge"`` (weighted accuracy). Splits are searched as in
+    ``DecisionTreeClassifier``. A leaf predicts the class with the largest
+    weight; ties go to the first class. A tree of depth ``D`` predicts at most
+    ``2**D`` classes.
+    """
+    def __init__(self, *, max_depth=2, split_by='entropy', exact_splits=False):
+        self.max_depth = max_depth
+        self.split_by = split_by
+        self.exact_splits = exact_splits
+
+    def fit(self, X, y, sample_weight=None):
+        _reset(self)
+        try:
+            _positive_integer('max_depth', self.max_depth)
+            if self.split_by not in ('entropy', 'edge', 'gini', 'twoing'):
+                raise ValueError('split_by must be entropy, edge, gini, or twoing')
+            _boolean('exact_splits', self.exact_splits)
+            X, labels, classes = _multiclass_data(self, X, y)
+            weights = _distribution(sample_weight, X.shape[0])
+            self._model_ = _native.fit_multiclass_tree(
+                _native_matrix(X), labels.tolist(), len(classes), weights.tolist(),
+                int(self.max_depth), self.split_by, bool(self.exact_splits))
+            self.classes_ = classes
+            return self
+        except BaseException:
+            _reset(self)
+            raise
+
+    def predict(self, X):
+        check_is_fitted(self, '_model_')
+        X = validate_data(self, X, accept_sparse='csc', reset=False, dtype=np.float64)
+        return self.classes_[self._model_.predict(_native_matrix(X))]
+
+
+def _class_indices(estimator, X, n_classes, context):
+    """The predictions of a weak learner fitted on the labels 0..n_classes-1."""
+    values = np.asarray(estimator.predict(X))
+    if values.shape != (X.shape[0],):
+        raise ValueError(f'{context}: prediction shape {values.shape}; expected ({X.shape[0]},)')
+    invalid = ~np.isin(values, np.arange(n_classes))
+    if np.any(invalid):
+        row = int(np.flatnonzero(invalid)[0])
+        raise ValueError(f'{context}, row {row}: invalid prediction {values[row]!r}; '
+                         f'expected a class index below {n_classes}')
+    return values.astype(np.intp)
+
+
+class _VotingClassifier(ClassifierMixin, BaseEstimator):
+    """Shared predictions of the multi-class boosters."""
+
+    def _votes(self, X):
+        raise NotImplementedError
+
+    def _set_fitted(self, native, classes):
+        self.classes_ = classes
+        self.n_iter_ = native.n_iterations
+        self.stop_reason_ = native.stop_reason
+        self.weights_ = np.asarray(native.weights)
+        self._model_ = native
+
+    def decision_function(self, X):
+        """Return the weighted votes, one column per entry of ``classes_``.
+
+        Unlike scikit-learn's convention, two classes give two columns too.
+        """
+        check_is_fitted(self, '_model_')
+        X = validate_data(self, X, accept_sparse='csc', reset=False, dtype=np.float64)
+        return np.asarray(self._votes(X)).reshape(X.shape[0], len(self.classes_))
+
+    def predict(self, X):
+        """Return the class with the most votes; ties go to the first class."""
+        votes = self.decision_function(X)
+        return self.classes_[np.argmax(votes, axis=1)]
+
+
+class _PluralityClassifier(_VotingClassifier):
+    """AdaBoost.M1 and SAMME: weak classifiers and a distribution over the rows."""
+
+    def __init__(self, *, estimator=None, max_iterations=100):
+        self.estimator = estimator
+        self.max_iterations = max_iterations
+
+    def fit(self, X, y):
+        """Fit a new ensemble, discarding any previous fitted state."""
+        _reset(self)
+        try:
+            _positive_integer('max_iterations', self.max_iterations)
+            X, labels, classes = _multiclass_data(self, X, y)
+            template = self.estimator if self.estimator is not None else MulticlassTreeClassifier()
+            if not callable(getattr(template, 'fit', None)) or not callable(getattr(template, 'predict', None)):
+                raise TypeError('estimator needs fit(X, y, sample_weight=...) and predict(X)')
+            fitted = []
+            training_X = X.copy()
+
+            def produce(weights, round_number):
+                learner = clone(template)
+                try:
+                    learner.fit(training_X.copy(), labels.copy(),
+                                sample_weight=np.array(weights, dtype=np.float64))
+                except Exception as error:
+                    if hasattr(error, 'add_note'):
+                        error.add_note(f'{type(learner).__name__}, round {round_number}: weak learner fit failed')
+                    raise
+                values = _class_indices(learner, training_X.copy(), len(classes),
+                                        _round_context(learner, round_number))
+                fitted.append(learner)
+                return values.tolist()
+
+            native = _native.train_multiclass(self._algorithm, labels.tolist(), len(classes),
+                                              produce, int(self.max_iterations))
+            self.estimators_ = fitted
+            self.estimator_rounds_ = list(range(1, len(fitted) + 1))
+            self._set_fitted(native, classes)
+            return self
+        except BaseException:
+            _reset(self)
+            raise
+
+    def _votes(self, X):
+        predictions = [
+            _class_indices(estimator, X.copy(), len(self.classes_), _round_context(estimator, t)).tolist()
+            for t, estimator in enumerate(self.estimators_, start=1)]
+        return self._model_.votes(predictions, X.shape[0])
+
+
+class AdaBoostM1Classifier(_PluralityClassifier):
+    """AdaBoost.M1 for two or more classes (Freund and Schapire, 1997).
+
+    Each round fits ``estimator`` (default ``MulticlassTreeClassifier()``) with
+    the current weights. Its weighted error must be below 1/2, which is a strong
+    demand for many classes: a stump never meets it on four or more balanced
+    classes. Then the training error is at most
+    ``prod(2 * sqrt(eps_t * (1 - eps_t)))``. Weak learners are trained on the
+    class indices ``0..K-1`` (positions in ``classes_``).
+
+    ``weights_`` holds the normalized votes. ``stop_reason_`` is
+    ``"max_iterations"``, ``"zero_error"`` (one learner makes no error and is the
+    whole model), ``"no_advantage"`` (the error reached 1/2; that learner is
+    discarded), or ``"first_round_weak"`` (the same in round 1; the learner is
+    kept alone).
+    """
+    _algorithm = 'adaboost_m1'
+
+
+class SAMMEClassifier(_PluralityClassifier):
+    """SAMME, multi-class AdaBoost (Zhu, Zou, Rosset and Hastie, 2009).
+
+    As ``AdaBoostM1Classifier``, with ``log(K - 1)`` added to every vote, so
+    weak learners need an error below ``1 - 1/K`` only. There is no bound on the
+    training error, and an error below ``1 - 1/K`` does not guarantee one. For
+    two classes it equals AdaBoost.M1.
+    """
+    _algorithm = 'samme'
+
+
+class AdaBoostM2Classifier(_SparseInput, _VotingClassifier):
+    """AdaBoost.M2 for two or more classes (Freund and Schapire, 1997).
+
+    It keeps a weight for every wrong label of every row and needs a weak
+    learner that takes costs, so it always uses the native cost-sensitive tree
+    (``max_depth``, ``exact_splits``). The tree's pseudo-loss must be below 1/2,
+    a weaker demand than AdaBoost.M1's. The training error is at most
+    ``(K - 1) * prod(2 * sqrt(eps_t * (1 - eps_t)))`` for the pseudo-losses
+    ``eps_t``. ``weights_`` and ``stop_reason_`` are as in
+    ``AdaBoostM1Classifier``, with the pseudo-loss as the error.
+    """
+    def __init__(self, *, max_depth=2, exact_splits=False, max_iterations=100):
+        self.max_depth = max_depth
+        self.exact_splits = exact_splits
+        self.max_iterations = max_iterations
+
+    def fit(self, X, y):
+        """Fit a new ensemble, discarding any previous fitted state."""
+        _reset(self)
+        try:
+            _positive_integer('max_iterations', self.max_iterations)
+            _positive_integer('max_depth', self.max_depth)
+            _boolean('exact_splits', self.exact_splits)
+            X, labels, classes = _multiclass_data(self, X, y)
+            native = _native.train_adaboost_m2(
+                _native_matrix(X), labels.tolist(), len(classes), int(self.max_depth),
+                bool(self.exact_splits), int(self.max_iterations))
+            self._set_fitted(native, classes)
+            return self
+        except BaseException:
+            _reset(self)
+            raise
+
+    def _votes(self, X):
+        return self._model_.votes(_native_matrix(X))
 
 
 class RegressionTreeRegressor(_SparseInput, RegressorMixin, BaseEstimator):
