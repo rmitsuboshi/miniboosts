@@ -193,6 +193,8 @@ only `produce` is required. A decision tree, for example:
 
 - `impl WeakLearner<Weighted<Binary>> for DecisionTree` → `DecisionTreeClassifier` (today's code);
 - `impl WeakLearner<Weighted<Multiclass>> for DecisionTree` → a multi-class tree (phase 2);
+  superseded: two impls break type inference of `tree.produce(..)`, so the
+  multi-class tree is a type of its own;
 - the regression tree keeps `impl WeakLearner<Weighted<Real>>`.
 
 Shared code between those impls (splitting, binning) stays inside the tree

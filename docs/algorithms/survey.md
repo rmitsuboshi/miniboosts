@@ -34,8 +34,8 @@ boosting); MiniBoosts would implement that idea, not the system.
 | AdaBoost.MH | `schapire1999improved` | `LabelWeighted` (Hamming over example–label pairs) | △ | ✓ | classic | One-vs-all with shared weak hypotheses; real-valued votes. |
 | AdaBoost.OC / ECC | `schapire1997output`, `guruswami1999multiclass` | `Weighted<Binary>` on recoded labels | ✓ | ✓ | classic | Error-correcting output codes; reuses binary weak learners. |
 | Multi-class LogitBoost | `friedman2000additive` | `Weighted<Real>` ×K (Newton steps) | ✓ | ✓ | step | K regressions per round; the bridge to gradient boosting. |
-| SAMME | `zhu2009multiclass` | `Weighted<Multiclass>` | ✓ | ✓ | step | AdaBoost.M1 with α + ln(K−1): weak error < 1 − 1/K suffices. |
-| SAMME.R | `zhu2009multiclass` | `Weighted<Multiclass>` (class probabilities) | ✓ | ✓ | step | Real-valued variant; deprecated in scikit-learn 1.4+. |
+| SAMME | `zhu2009multiclass` | `Weighted<Multiclass>` | ✓ | ✓ | step | AdaBoost.M1 with α + ln(K−1): weak error < 1 − 1/K gives a positive vote, but does not guarantee boosting. |
+| SAMME.R | `zhu2009multiclass` | `Weighted<Multiclass>` (class probabilities) | ✓ | ✓ | step | Real-valued variant; only in the paper's preprint (Algorithm 4), not in the published version. Deprecated in scikit-learn 1.4+. |
 | ABC-Boost / ABC-LogitBoost | `li2009abc`, `li2010robust` | `Weighted<Real>` ×(K−1) | ✓ | ✓ | step | Adaptive base class; robust LogitBoost tree splits. |
 | AOSO-LogitBoost | `sun2012aoso` | `Weighted<Real>` (2 classes/round) | ✓ | ✓ | step | One-vs-one Newton step per tree node. |
 | AdaBoost.MH + Hamming trees | `kegl2009products`, `kegl2014return` | `LabelWeighted` | △ | ✓ | step | Products of stumps / vector-valued trees; strong in benchmarks. |
