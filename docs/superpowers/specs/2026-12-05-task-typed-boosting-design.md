@@ -170,6 +170,8 @@ pub trait Problem {
 | `Pairwise` | Ranking | `[(usize, usize, f64)]`: distribution over pairs | RankBoost |
 | `Weighted<Ranking>` | Ranking | `[f64]`: per-example weights | RankBoost.B (bipartite) |
 
+`LabelWeighted` is superseded by `CostSensitive`, which carries the same data.
+
 Only the first three are implemented this round; the others are defined (or
 reserved in documentation) to verify the trait shapes fit them.
 
