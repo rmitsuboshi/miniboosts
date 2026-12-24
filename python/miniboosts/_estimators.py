@@ -169,6 +169,23 @@ def _round_context(estimator, round_number):
     return f'{type(estimator).__name__}, round {round_number}'
 
 
+def _fit_binary(template, X, y, weights, round_number, check_classes=True):
+    """A clone of ``template`` fitted on labels -1 and +1 (or on real responses
+    with ``check_classes=False``)."""
+    learner = clone(template)
+    try:
+        learner.fit(X, y, sample_weight=np.array(weights, dtype=np.float64))
+    except Exception as error:
+        if hasattr(error, 'add_note'):
+            error.add_note(f'{type(learner).__name__}, round {round_number}: weak learner fit failed')
+        raise
+    if (check_classes and hasattr(learner, 'classes_')
+            and not np.array_equal(learner.classes_, [-1, 1])):
+        raise ValueError(f'{type(learner).__name__}, round {round_number}: '
+                         'classes_ must be ordered [-1, +1]')
+    return learner
+
+
 class _BoostClassifier(ClassifierMixin, BaseEstimator):
     # Boosters whose weak learners fit real-valued working responses.
     _regression = False
@@ -225,20 +242,10 @@ class _BoostClassifier(ClassifierMixin, BaseEstimator):
             training_y = np.array(encoded, copy=True)
 
             def produce(weights, round_number, target):
-                learner = clone(template)
                 # Regression boosters pass their working response as target.
                 fit_y = np.array(target, dtype=np.float64) if self._regression else training_y.copy()
-                try:
-                    learner.fit(training_X.copy(), fit_y,
-                                sample_weight=np.array(weights, dtype=np.float64))
-                except Exception as error:
-                    if hasattr(error, 'add_note'):
-                        error.add_note(f'{type(learner).__name__}, round {round_number}: weak learner fit failed')
-                    raise
-                if (not self._regression and hasattr(learner, 'classes_')
-                        and not np.array_equal(learner.classes_, [-1, 1])):
-                    raise ValueError(f'{type(learner).__name__}, round {round_number}: '
-                                     'classes_ must be ordered [-1, +1]')
+                learner = _fit_binary(template, training_X.copy(), fit_y, weights, round_number,
+                                      check_classes=not self._regression)
                 values = self._weak_values(learner, training_X.copy(), round_number)
                 fitted.append(learner)
                 rounds.append(round_number)
@@ -862,6 +869,37 @@ class MulticlassTreeClassifier(_SparseInput, ClassifierMixin, BaseEstimator):
         return self.classes_[self._model_.predict(_native_matrix(X))]
 
 
+class MulticlassNaiveBayesClassifier(_SparseInput, ClassifierMixin, BaseEstimator):
+    """Weighted Gaussian naive Bayes for two or more classes.
+
+    A weak learner for AdaBoost.M1 and SAMME. ``NaiveBayesClassifier`` with K
+    classes: it predicts the class of the largest posterior probability, ties
+    to the first class. The boundaries between classes are quadratic curves.
+    """
+    def __init__(self, *, var_smoothing=1e-9):
+        self.var_smoothing = var_smoothing
+
+    def fit(self, X, y, sample_weight=None):
+        _reset(self)
+        try:
+            _positive_finite('var_smoothing', self.var_smoothing)
+            X, labels, classes = _multiclass_data(self, X, y)
+            weights = _distribution(sample_weight, X.shape[0])
+            self._model_ = _native.fit_multiclass_naive_bayes(
+                _native_matrix(X), labels.tolist(), len(classes), weights.tolist(),
+                float(self.var_smoothing))
+            self.classes_ = classes
+            return self
+        except BaseException:
+            _reset(self)
+            raise
+
+    def predict(self, X):
+        check_is_fitted(self, '_model_')
+        X = validate_data(self, X, accept_sparse='csc', reset=False, dtype=np.float64)
+        return self.classes_[self._model_.predict(_native_matrix(X))]
+
+
 def _class_indices(estimator, X, n_classes, context):
     """The predictions of a weak learner fitted on the labels 0..n_classes-1."""
     values = np.asarray(estimator.predict(X))
@@ -987,14 +1025,23 @@ class AdaBoostM2Classifier(_SparseInput, _VotingClassifier):
     """AdaBoost.M2 for two or more classes (Freund and Schapire, 1997).
 
     It keeps a weight for every wrong label of every row and needs a weak
-    learner that takes costs, so it always uses the native cost-sensitive tree
-    (``max_depth``, ``exact_splits``). The tree's pseudo-loss must be below 1/2,
-    a weaker demand than AdaBoost.M1's. The training error is at most
-    ``(K - 1) * prod(2 * sqrt(eps_t * (1 - eps_t)))`` for the pseudo-losses
-    ``eps_t``. ``weights_`` and ``stop_reason_`` are as in
+    learner that takes costs. By default (``estimator=None``) that is the native
+    cost-sensitive tree (``max_depth``, ``exact_splits``).
+
+    With a binary weak learner as ``estimator``, as the binary boosters take it
+    (``fit(X, y, sample_weight=...)`` with labels -1 and +1, and
+    ``decision_function(X)`` in [-1, 1]), every round fits it once per class and
+    keeps the fit of least cost, which scores that class only. ``max_depth`` and
+    ``exact_splits`` are then unused. ``estimators_`` holds the kept fits, one
+    per entry of ``weights_``, and ``estimator_classes_`` the class each scores.
+
+    The pseudo-loss must be below 1/2, a weaker demand than AdaBoost.M1's. The
+    training error is at most ``(K - 1) * prod(2 * sqrt(eps_t * (1 - eps_t)))``
+    for the pseudo-losses ``eps_t``. ``weights_`` and ``stop_reason_`` are as in
     ``AdaBoostM1Classifier``, with the pseudo-loss as the error.
     """
-    def __init__(self, *, max_depth=2, exact_splits=False, max_iterations=100):
+    def __init__(self, *, estimator=None, max_depth=2, exact_splits=False, max_iterations=100):
+        self.estimator = estimator
         self.max_depth = max_depth
         self.exact_splits = exact_splits
         self.max_iterations = max_iterations
@@ -1007,17 +1054,51 @@ class AdaBoostM2Classifier(_SparseInput, _VotingClassifier):
             _positive_integer('max_depth', self.max_depth)
             _boolean('exact_splits', self.exact_splits)
             X, labels, classes = _multiclass_data(self, X, y)
-            native = _native.train_adaboost_m2(
-                _native_matrix(X), labels.tolist(), len(classes), int(self.max_depth),
-                bool(self.exact_splits), int(self.max_iterations))
+            if self.estimator is None:
+                native = _native.train_adaboost_m2(
+                    _native_matrix(X), labels.tolist(), len(classes), int(self.max_depth),
+                    bool(self.exact_splits), int(self.max_iterations))
+            else:
+                native = self._fit_per_class(X, labels, classes)
             self._set_fitted(native, classes)
             return self
         except BaseException:
             _reset(self)
             raise
 
+    def __sklearn_tags__(self):
+        tags = super().__sklearn_tags__()
+        # A given weak learner may not read sparse features.
+        tags.input_tags.sparse = self.estimator is None
+        return tags
+
+    def _fit_per_class(self, X, labels, classes):
+        template = self.estimator
+        if (not callable(getattr(template, 'fit', None))
+                or not callable(getattr(template, 'decision_function', None))):
+            raise TypeError('estimator needs fit(X, y, sample_weight=...) and decision_function(X)')
+        fitted = []
+
+        def produce(weights, round_number, target):
+            learner = _fit_binary(template, X.copy(), np.array(target, dtype=np.float64),
+                                  weights, round_number)
+            values = _confidence(learner, X.copy(), _round_context(learner, round_number))
+            fitted.append(learner)
+            return values.tolist()
+
+        native = _native.train_adaboost_m2_per_class(
+            labels.tolist(), len(classes), produce, int(self.max_iterations))
+        self.estimators_ = [fitted[index] for index, _ in native.selected]
+        self.estimator_classes_ = classes[[label for _, label in native.selected]]
+        return native
+
     def _votes(self, X):
-        return self._model_.votes(_native_matrix(X))
+        if not hasattr(self, 'estimators_'):
+            return self._model_.votes(_native_matrix(X))
+        confidences = [
+            _confidence(estimator, X.copy(), _round_context(estimator, t)).tolist()
+            for t, estimator in enumerate(self.estimators_, start=1)]
+        return self._model_.votes(confidences, X.shape[0])
 
 
 class RegressionTreeRegressor(_SparseInput, RegressorMixin, BaseEstimator):

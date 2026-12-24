@@ -144,6 +144,7 @@ as for the boosters. Rust failures (e.g. non-convergence) raise `RuntimeError`.
 | `RBFClassifier` | `bandwidth` (required), `centers=None`, `selection="largest"`, `gamma=None` | Edge-maximizing Gaussian bump `±exp(−‖x − c‖² / (2σ²))` |
 | `FiniteClassClassifier` | `hypotheses` (required), `with_negations=False`, `selection="largest"`, `gamma=None` | Edge-maximizing (or adversarial) member of a fixed list |
 | `MulticlassTreeClassifier` | `max_depth=2`, `split_by="entropy"`, `exact_splits=False` | Weighted tree for two or more classes (for multi-class boosters) |
+| `MulticlassNaiveBayesClassifier` | `var_smoothing=1e-9` | Weighted Gaussian naive Bayes for two or more classes (for multi-class boosters) |
 | `RegressionTreeRegressor` | `max_depth=3`, `n_bins=None` | Weighted least-squares regression tree (for regression boosters) |
 
 `RegressionTreeRegressor` considers every split between consecutive distinct
@@ -352,7 +353,7 @@ since `classes_` keeps the labels and `predict` returns them.
 | --- | --- | --- |
 | `AdaBoostM1Classifier` | `estimator=None`, `max_iterations=100` | weighted error below 1/2 |
 | `SAMMEClassifier` | `estimator=None`, `max_iterations=100` | weighted error below 1 - 1/K |
-| `AdaBoostM2Classifier` | `max_depth=2`, `exact_splits=False`, `max_iterations=100` | pseudo-loss below 1/2 |
+| `AdaBoostM2Classifier` | `estimator=None`, `max_depth=2`, `exact_splits=False`, `max_iterations=100` | pseudo-loss below 1/2 |
 
 ```python
 import numpy as np
@@ -372,13 +373,20 @@ AdaBoost.M1 (Freund and Schapire, 1997) and SAMME (Zhu et al., 2009) differ only
 in the term `log(K - 1)` of the votes and are equal for two classes. Their weak
 learner (default `MulticlassTreeClassifier()`) needs
 `fit(X, y, sample_weight=...)` and `predict(X)`; scikit-learn classifiers work.
+`MulticlassNaiveBayesClassifier()` gives curved boundaries instead of
+axis-parallel ones, but may stop after a few rounds.
 It is trained on the class indices `0..K-1`. A stump predicts only two classes,
 so on four or more balanced classes it never meets AdaBoost.M1's demand. SAMME's
 demand is easier to meet, but gives no bound on the training error.
 
 AdaBoost.M2 (Freund and Schapire, 1997) keeps a weight for every wrong label of
 every row. Its weak learner must take a cost per row and class, which
-`sample_weight` cannot express, so it always uses the native cost-sensitive tree.
+`sample_weight` cannot express, so by default it uses the native cost-sensitive
+tree. With `estimator`, a weak learner of the binary boosters such as
+`RBFClassifier(bandwidth=1.0)`, every round fits it once per class and keeps the
+fit of least cost, which scores that class only; `max_depth` and `exact_splits`
+are then unused. `estimators_` and `estimator_classes_` hold the kept fits and
+their classes.
 
 `weights_` holds the votes, which sum to 1. `stop_reason_` is
 `"max_iterations"`, `"no_advantage"` (a weak learner missed the demand and was

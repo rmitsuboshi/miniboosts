@@ -6,11 +6,14 @@ from sklearn.exceptions import NotFittedError
 from sklearn.naive_bayes import GaussianNB
 from sklearn.tree import DecisionTreeClassifier as SklearnTree
 from miniboosts import (
-    AdaBoostClassifier, AdaBoostM1Classifier, AdaBoostM2Classifier, MulticlassTreeClassifier,
-    PredictionAdapter, SAMMEClassifier,
+    AdaBoostClassifier, AdaBoostM1Classifier, AdaBoostM2Classifier,
+    DecisionTreeClassifier, LogisticRegressionClassifier, MulticlassNaiveBayesClassifier,
+    MulticlassTreeClassifier, NaiveBayesClassifier, PredictionAdapter, RBFClassifier,
+    SAMMEClassifier,
 )
 
 BOOSTERS = [AdaBoostM1Classifier, SAMMEClassifier, AdaBoostM2Classifier]
+WEAK = [MulticlassTreeClassifier, MulticlassNaiveBayesClassifier]
 
 
 def blobs(n=150, k=3, seed=0):
@@ -103,7 +106,7 @@ def test_sklearn_weak_learners(weak):
     assert clf.score(X, y + 5) > .85
 
 
-@pytest.mark.parametrize('booster', BOOSTERS + [MulticlassTreeClassifier])
+@pytest.mark.parametrize('booster', BOOSTERS + WEAK)
 def test_sparse_input_matches_dense(booster):
     X, y = blobs()
     X = np.where(np.abs(X) < .5, 0, X)
@@ -111,7 +114,7 @@ def test_sparse_input_matches_dense(booster):
     np.testing.assert_array_equal(a.predict(X), b.predict(sparse.csc_matrix(X)))
 
 
-@pytest.mark.parametrize('booster', BOOSTERS + [MulticlassTreeClassifier])
+@pytest.mark.parametrize('booster', BOOSTERS + WEAK)
 def test_invalid_data_and_failed_refit(booster):
     X, y = blobs()
     clf = clone(booster()).fit(X, y)
@@ -132,6 +135,8 @@ def test_invalid_data_and_failed_refit(booster):
     (AdaBoostM2Classifier(exact_splits=1), 'exact_splits'),
     (MulticlassTreeClassifier(max_depth=0), 'max_depth'),
     (MulticlassTreeClassifier(split_by='x'), 'split_by'),
+    (MulticlassNaiveBayesClassifier(var_smoothing=0), 'var_smoothing'),
+    (AdaBoostM2Classifier(estimator=RBFClassifier(bandwidth=0)), 'bandwidth'),
 ])
 def test_invalid_parameters(clf, match):
     with pytest.raises(ValueError, match=match):
@@ -144,3 +149,60 @@ def test_invalid_parameters(clf, match):
 def test_invalid_weak_predictions(values, match):
     with pytest.raises(ValueError, match=match):
         SAMMEClassifier(estimator=Scripted(values)).fit(np.eye(3), [0, 1, 2])
+
+
+def test_naive_bayes_matches_sklearn():
+    X, y = blobs(k=4, seed=2)
+    weights = np.random.default_rng(1).uniform(size=len(y))
+    ours = MulticlassNaiveBayesClassifier().fit(X, y + 3, sample_weight=weights)
+    theirs = GaussianNB().fit(X, y + 3, sample_weight=weights)
+    np.testing.assert_array_equal(ours.predict(X), theirs.predict(X))
+    for booster in (AdaBoostM1Classifier, SAMMEClassifier):
+        assert booster(estimator=ours, max_iterations=20).fit(X, y).score(X, y) > .7
+
+
+@pytest.mark.parametrize('weak', [
+    RBFClassifier(bandwidth=1.), NaiveBayesClassifier(), LogisticRegressionClassifier(),
+    PredictionAdapter(SklearnTree(max_depth=1))])
+def test_m2_with_binary_weak_learners(weak):
+    X, y = blobs()
+    names = np.array(['wolf', 'ant', 'bee'])[y]
+    clf = AdaBoostM2Classifier(estimator=weak, max_iterations=30).fit(X, names)
+    assert clf.score(X, names) > .85
+    assert len(clf.estimators_) == len(clf.estimator_classes_) == len(clf.weights_)
+    assert set(clf.estimator_classes_) == {'ant', 'bee', 'wolf'}
+    # The votes are the weighted confidences, each for the class it scores.
+    votes = np.zeros((len(y), 3))
+    for w, h, label in zip(clf.weights_, clf.estimators_, clf.estimator_classes_):
+        votes[:, clf.classes_ == label] += (w * h.decision_function(X))[:, None]
+    np.testing.assert_allclose(clf.decision_function(X), votes, atol=1e-12)
+    # Refitting with the native tree forgets them.
+    clf.set_params(estimator=None).fit(X, names)
+    assert not hasattr(clf, 'estimators_') and clf.score(X, names) > .85
+
+
+def test_m2_first_round_with_a_binary_stump_by_hand():
+    X, y = np.arange(6.).reshape(-1, 1), np.repeat([0, 1, 2], 2)
+    stump = DecisionTreeClassifier(max_depth=1, split_by='edge', leaf_confidence='sign')
+    clf = AdaBoostM2Classifier(estimator=stump, max_iterations=1).fit(X, y)
+    # q = 1/12 for each wrong label. A stump that separates class 0 has
+    # h(x, 0) = +-1, so its pseudo-loss is (1 - sum q |h(x_i,y_i) - h(x_i,l)|)/2
+    # with 8 of the 12 pairs correct by 1 and the others equal: 1/6.
+    assert clf.estimator_classes_.tolist() == [0]
+    np.testing.assert_array_equal(clf.decision_function(X)[:, 0], [1, 1, -1, -1, -1, -1])
+
+
+def test_m2_rejects_invalid_binary_weak_learners():
+    X, y = blobs()
+    with pytest.raises(TypeError, match='decision_function'):
+        AdaBoostM2Classifier(estimator=GaussianNB()).fit(X, y)
+
+    class Loud(ClassifierMixin, BaseEstimator):
+        def fit(self, X, y, sample_weight=None):
+            return self
+
+        def decision_function(self, X):
+            return np.full(len(X), 2.)
+
+    with pytest.raises(ValueError, match='Loud, round 1, row 0: invalid confidence'):
+        AdaBoostM2Classifier(estimator=Loud()).fit(X, y)

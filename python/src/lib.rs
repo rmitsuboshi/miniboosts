@@ -3,7 +3,7 @@
 //! for boosters with regression weak learners, of real-valued predictions).
 use miniboosts::{
     Adam, AdaptiveOptimizer, Adopt, Binary, Classifier, Features, FwUpdateRule, Label, LabelScorer,
-    MulticlassClassifier, MulticlassTarget, MulticlassTreeClassifier, Real,
+    MulticlassClassifier, MulticlassTarget, MulticlassTreeClassifier, OneClassScorer, Real,
     RegressionTreeRegressor, Regressor, Sample, Weighted, WeightedMajority, WeightedPlurality,
     WeightedScores,
     prelude::*,
@@ -218,6 +218,14 @@ impl<L: Label<Target = Vec<f64>>> WeakLearner<Weighted<L>> for CallbackLearner {
             index,
             scores: self.scores.clone(),
         }
+    }
+}
+
+// `PerClass` owns its binary learner; the callback's state is read afterwards.
+impl<L: Label<Target = Vec<f64>>> WeakLearner<Weighted<L>> for &CallbackLearner {
+    type Hypothesis = Hypothesis;
+    fn produce(&self, sample: &Sample<L>, dist: &[f64]) -> Hypothesis {
+        (*self).produce(sample, dist)
     }
 }
 
@@ -1537,14 +1545,14 @@ fn positive_depth(max_depth: usize) -> PyResult<()> {
     Ok(())
 }
 
-/// A fitted native tree over `K` classes.
+/// A fitted native classifier over `K` classes.
 #[pyclass]
-struct NativeMulticlassTree {
-    model: MulticlassTreeClassifier,
+struct NativeMulticlassClassifier {
+    model: Box<dyn MulticlassClassifier + Send + Sync>,
     n_features: usize,
 }
 #[pymethods]
-impl NativeMulticlassTree {
+impl NativeMulticlassClassifier {
     fn predict(&self, x: Matrix) -> PyResult<Vec<usize>> {
         let features = x.features()?;
         if features.shape().1 != self.n_features {
@@ -1565,7 +1573,7 @@ fn fit_multiclass_tree(
     max_depth: usize,
     split_by: &str,
     exact_splits: bool,
-) -> PyResult<NativeMulticlassTree> {
+) -> PyResult<NativeMulticlassClassifier> {
     positive_depth(max_depth)?;
     let split_by = parse_split_by(split_by)?;
     check_distribution(&weights, labels.len())?;
@@ -1588,7 +1596,37 @@ fn fit_multiclass_tree(
         })
         .map_err(panic_error)?;
     let n_features = sample.shape().1;
-    Ok(NativeMulticlassTree { model, n_features })
+    Ok(NativeMulticlassClassifier {
+        model: Box::new(model),
+        n_features,
+    })
+}
+
+#[pyfunction]
+fn fit_multiclass_naive_bayes(
+    py: Python<'_>,
+    x: Matrix,
+    labels: Vec<usize>,
+    n_class: usize,
+    weights: Vec<f64>,
+    var_smoothing: f64,
+) -> PyResult<NativeMulticlassClassifier> {
+    check_distribution(&weights, labels.len())?;
+    let target = multiclass_target(labels, n_class)?;
+    let sample = multiclass_sample(x.features()?, &target)?;
+    let model = py
+        .detach(|| {
+            catch_unwind(AssertUnwindSafe(|| {
+                MulticlassNaiveBayes::new()
+                    .var_smoothing(var_smoothing)
+                    .produce(&sample, &weights)
+            }))
+        })
+        .map_err(panic_error)?;
+    Ok(NativeMulticlassClassifier {
+        model: Box::new(model),
+        n_features: sample.shape().1,
+    })
 }
 
 type Predictions = Arc<RwLock<Vec<Vec<usize>>>>;
@@ -1823,10 +1861,108 @@ fn train_adaboost_m2(
     })
 }
 
+/// An ensemble of AdaBoost.M2 over binary weak learners supplied by Python,
+/// each of which scores one class.
+#[pyclass]
+struct PerClassModel {
+    model: WeightedScores<OneClassScorer<Hypothesis>>,
+    scores: Scores,
+    /// For every vote, the number of the callback's call that made the
+    /// hypothesis, from 0, and the class it scores.
+    #[pyo3(get)]
+    selected: Vec<(usize, usize)>,
+    #[pyo3(get)]
+    n_iterations: usize,
+    #[pyo3(get)]
+    stop_reason: String,
+    #[pyo3(get)]
+    weights: Vec<f64>,
+}
+#[pymethods]
+impl PerClassModel {
+    /// The scores of the classes on `n_rows` rows, row after row, given the
+    /// confidences of the selected hypotheses on them.
+    fn votes(&mut self, confidences: Vec<Vec<f64>>, n_rows: usize) -> PyResult<Vec<f64>> {
+        if n_rows == 0 || confidences.len() != self.selected.len() {
+            return Err(PyValueError::new_err(
+                "confidence matrix has incorrect dimensions",
+            ));
+        }
+        for values in &confidences {
+            validate_scores(values, n_rows)?;
+        }
+        let n_class = self.model.n_class;
+        catch_unwind(AssertUnwindSafe(|| {
+            *self.scores.write().expect("confidence cache poisoned") = confidences;
+            self.model.scores_all(&Features::dummy(n_rows), n_class)
+        }))
+        .map_err(panic_error)
+    }
+}
+
+/// AdaBoost.M2 with `PerClass`: in every round `callback(weights, round,
+/// labels)` is called once per class with labels `±1`.
+#[pyfunction]
+fn train_adaboost_m2_per_class(
+    labels: Vec<usize>,
+    n_class: usize,
+    callback: Py<PyAny>,
+    max_iterations: usize,
+) -> PyResult<PerClassModel> {
+    if max_iterations == 0 {
+        return Err(PyValueError::new_err("max_iterations must be positive"));
+    }
+    let target = multiclass_target(labels, n_class)?;
+    let sample = multiclass_sample(Features::dummy(target.labels().len()), &target)?;
+    let learner = CallbackLearner {
+        callback,
+        scores: Arc::new(RwLock::new(Vec::new())),
+        error: RefCell::new(None),
+        round: Cell::new(0),
+        bounded: true,
+    };
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let per_class = PerClass::new(&learner);
+        let mut b = AdaBoostM2::init(&sample).force_quit_at(max_iterations);
+        b.preprocess();
+        for round in 1..=max_iterations {
+            learner.round.set(round);
+            if b.boost(&per_class, round).is_break() {
+                break;
+            }
+        }
+        let stop = multiclass_stop(b.stop_reason());
+        (b.postprocess(), stop)
+    }));
+    if let Some(error) = learner.error.into_inner() {
+        return Err(error);
+    }
+    let (mut model, stop_reason) = result.map_err(panic_error)?;
+    let selected = model
+        .hypotheses
+        .iter()
+        .map(|h| (h.hypothesis.index, h.class))
+        .collect();
+    // The other hypotheses are not needed for predictions.
+    for (index, h) in model.hypotheses.iter_mut().enumerate() {
+        h.hypothesis.index = index;
+    }
+    Ok(PerClassModel {
+        weights: model.weights.clone(),
+        model,
+        scores: learner.scores,
+        selected,
+        n_iterations: learner.round.get(),
+        stop_reason,
+    })
+}
+
 #[pymodule]
 fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(train, m)?)?;
     m.add_function(wrap_pyfunction!(train_regression, m)?)?;
+    m.add_function(wrap_pyfunction!(fit_multiclass_naive_bayes, m)?)?;
+    m.add_function(wrap_pyfunction!(train_adaboost_m2_per_class, m)?)?;
     m.add_function(wrap_pyfunction!(train_multiclass, m)?)?;
     m.add_function(wrap_pyfunction!(train_adaboost_m2, m)?)?;
     m.add_function(wrap_pyfunction!(fit_multiclass_tree, m)?)?;

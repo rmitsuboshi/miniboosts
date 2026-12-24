@@ -11,6 +11,7 @@ from ._estimators import (
     BoostedLearnerClassifier, TwoLayerNetworkClassifier,
     GradientBoostingRegressor, AdaBoostR2Regressor, NGBoostRegressor,
     AdaBoostM1Classifier, SAMMEClassifier, AdaBoostM2Classifier, MulticlassTreeClassifier,
+    MulticlassNaiveBayesClassifier,
 )
 
 __version__ = '0.6.0'
@@ -26,4 +27,5 @@ __all__ = [
     'BoostedLearnerClassifier', 'TwoLayerNetworkClassifier',
     'GradientBoostingRegressor', 'AdaBoostR2Regressor', 'NGBoostRegressor',
     'AdaBoostM1Classifier', 'SAMMEClassifier', 'AdaBoostM2Classifier', 'MulticlassTreeClassifier',
+    'MulticlassNaiveBayesClassifier',
 ]
